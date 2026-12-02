@@ -3,7 +3,7 @@
 @admin = dev-admin-key
 @sk = sk_demo_local
 
-### ---------- API pública (como la usaría el backend del ERP o de MultiplyNet) ----------
+### ---------- API pública (como la usaría el backend de una empresa cliente) ----------
 
 # @name conversation
 POST {{base}}/v1/conversations
@@ -66,12 +66,12 @@ X-Admin-Key: {{admin}}
 Content-Type: application/json
 
 {
-  "slug": "multiplynet",
-  "name": "MultiplyNet",
+  "slug": "empresa-ejemplo",
+  "name": "Empresa de ejemplo",
+  "adminEmail": "admin@empresa-ejemplo.local",
   "config": {
-    "persona": { "assistantName": "Asistente MultiplyNet", "tone": "cercano y claro", "language": "es" },
+    "persona": { "assistantName": "Luna", "tone": "cercano y claro", "language": "es" },
     "allowedOrigins": ["http://localhost:3000"],
-    "widget": { "title": "Ayuda MultiplyNet", "welcomeMessage": "¡Hola! ¿En qué te ayudo?", "primaryColor": "#7c3aed" },
-    "llm": { "provider": "openai", "model": "" }
+    "widget": { "title": "Ayuda", "welcomeMessage": "¡Hola! ¿En qué te ayudo?", "primaryColor": "#7c3aed" }
   }
 }

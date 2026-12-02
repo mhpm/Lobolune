@@ -9,15 +9,17 @@ namespace Lobolune.Api.Development;
 
 public static class DatabaseInitializer
 {
-    /// <summary>
-    /// Crea el esquema si no existe. Para producción conviene reemplazarlo por migraciones de EF Core.
-    /// </summary>
+    private const string BaselineMigration = "20261202021857_Initial";
+
+    /// <summary>Aplica las migraciones de EF Core pendientes y, en Development, carga los datos de demo.</summary>
     public static async Task InitializeAsync(IServiceProvider services, bool seedDemo)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("DatabaseInitializer");
 
-        await db.Database.EnsureCreatedAsync();
+        await AdoptLegacySchemaAsync(db, logger);
+        await db.Database.MigrateAsync();
 
         // La extensión "vector" pudo crearse recién: recargar tipos para que Npgsql la reconozca.
         await db.Database.OpenConnectionAsync();
@@ -29,13 +31,47 @@ public static class DatabaseInitializer
             await DemoSeeder.SeedAsync(scope.ServiceProvider);
         }
     }
+
+    /// <summary>
+    /// Las bases creadas antes de usar migraciones (con EnsureCreated) ya tienen el esquema de la
+    /// migración inicial. Se marca como aplicada para que solo corran las siguientes, sin perder datos.
+    /// </summary>
+    private static async Task AdoptLegacySchemaAsync(AppDbContext db, ILogger logger)
+    {
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            await using var check = new NpgsqlCommand(
+                "SELECT to_regclass('public.tenants') IS NOT NULL AND to_regclass('public.\"__EFMigrationsHistory\"') IS NULL",
+                connection);
+            if (await check.ExecuteScalarAsync() is not true)
+            {
+                return;
+            }
+
+            logger.LogInformation("Base creada sin migraciones: se registra {Migration} como aplicada.", BaselineMigration);
+            await using var adopt = new NpgsqlCommand(
+                """
+                CREATE TABLE "__EFMigrationsHistory" ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO "__EFMigrationsHistory" VALUES (@id, '10.0.15');
+                """,
+                connection);
+            adopt.Parameters.AddWithValue("id", BaselineMigration);
+            await adopt.ExecuteNonQueryAsync();
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
 }
 
 /// <summary>
 /// Solo en Development: crea el tenant "demo" con claves fijas, una tool contra el ERP
 /// simulado (/dev/mock-erp) y un documento de FAQ, para probar todo el flujo de punta a punta.
 /// </summary>
-public static class DemoSeeder
+public static partial class DemoSeeder
 {
     public const string DemoToolsSecret = "demo-tools-secret";
 
@@ -94,6 +130,8 @@ public static class DemoSeeder
             logger.LogInformation("Tenant demo creado. Clave pública: {PublicKey} | clave secreta: {SecretKey}", publicKey, secretKey);
         }
 
+        await SeedUsersAndChannelsAsync(db, tenant, logger);
+
         var tenantContext = services.GetRequiredService<ITenantContext>();
         tenantContext.Set(tenant);
 
@@ -114,6 +152,99 @@ public static class DemoSeeder
                 "No se cargó el FAQ de demo ({Error}). Configura la API key de IA y reinicia, o cárgalo con POST /admin/tenants/{{id}}/knowledge.",
                 ex.Message);
         }
+    }
+}
+
+public static partial class DemoSeeder
+{
+    public const string OwnerEmail = "dueno@lobolune.local";
+    public const string DemoAdminEmail = "admin@acme.local";
+    public const string DemoAgentEmail = "agente@acme.local";
+    public const string DemoPhoneNumberId = "100200300400";
+    public const string DemoWhatsAppSecret = "demo-whatsapp-app-secret";
+
+    /// <summary>Usuarios de prueba (dueño, administrador y agente de la demo) y una conexión de WhatsApp contra el Meta simulado.</summary>
+    private static async Task SeedUsersAndChannelsAsync(AppDbContext db, Tenant tenant, ILogger logger)
+    {
+        if (!await db.Users.AnyAsync())
+        {
+            var owner = new User { Email = OwnerEmail, Name = "Dueño de Lobolune", IsPlatformAdmin = true };
+            var admin = new User { Email = DemoAdminEmail, Name = "Laura (admin ACME)" };
+            var agent = new User { Email = DemoAgentEmail, Name = "Marta (soporte ACME)" };
+            db.Users.AddRange(owner, admin, agent);
+            db.TenantMembers.AddRange(
+                new TenantMember { TenantId = tenant.Id, UserId = admin.Id, Role = TenantRole.Admin },
+                new TenantMember { TenantId = tenant.Id, UserId = agent.Id, Role = TenantRole.Agent });
+            await db.SaveChangesAsync();
+            logger.LogInformation("Usuarios de demo: {Owner} (plataforma), {Admin} (admin ACME), {Agent} (agente ACME).",
+                OwnerEmail, DemoAdminEmail, DemoAgentEmail);
+        }
+
+        if (!await db.ChannelConnections.AnyAsync(c => c.TenantId == tenant.Id))
+        {
+            db.ChannelConnections.Add(new ChannelConnection
+            {
+                TenantId = tenant.Id,
+                Channel = ChannelNames.WhatsApp,
+                ExternalId = DemoPhoneNumberId,
+                DisplayName = "+52 55 0000 0000 (simulado)",
+                AccessToken = "demo-whatsapp-token",
+                AppSecret = DemoWhatsAppSecret,
+                VerifyToken = "demo-verify-token",
+            });
+            await db.SaveChangesAsync();
+        }
+    }
+}
+
+/// <summary>
+/// Simula la Graph API de Meta en Development (WhatsApp:GraphBaseUrl apunta aquí): guarda los
+/// mensajes que Lobolune "envía" para verlos en GET /dev/mock-whatsapp/sent.
+/// </summary>
+public sealed class MockWhatsApp
+{
+    private readonly System.Collections.Concurrent.ConcurrentQueue<object> _sent = new();
+
+    public void Add(object message)
+    {
+        _sent.Enqueue(message);
+        while (_sent.Count > 50 && _sent.TryDequeue(out _))
+        {
+        }
+    }
+
+    public IEnumerable<object> Sent => _sent.ToArray();
+}
+
+public static class MockWhatsAppEndpoints
+{
+    public static IEndpointRouteBuilder MapMockWhatsApp(this IEndpointRouteBuilder app)
+    {
+        app.MapPost("/dev/mock-whatsapp/{phoneNumberId}/messages", async (string phoneNumberId, HttpRequest request, MockWhatsApp mock) =>
+        {
+            if (request.Headers.Authorization.ToString() != "Bearer demo-whatsapp-token")
+            {
+                return Results.Json(new { error = new { message = "Invalid OAuth access token.", code = 190 } }, statusCode: 401);
+            }
+
+            var body = await System.Text.Json.JsonDocument.ParseAsync(request.Body);
+            var to = body.RootElement.GetProperty("to").GetString();
+            var text = body.RootElement.GetProperty("text").GetProperty("body").GetString();
+
+            // Para probar la regla de 24 horas: el número que termina en 0000 está "fuera de la ventana".
+            if (to?.EndsWith("0000") == true)
+            {
+                return Results.Json(new { error = new { message = "Re-engagement message", code = 131047 } }, statusCode: 400);
+            }
+
+            var id = $"wamid.mock{Guid.NewGuid():N}";
+            mock.Add(new { id, phoneNumberId, to, text, at = DateTimeOffset.UtcNow });
+            return Results.Ok(new { messaging_product = "whatsapp", contacts = new[] { new { input = to, wa_id = to } }, messages = new[] { new { id } } });
+        });
+
+        app.MapGet("/dev/mock-whatsapp/sent", (MockWhatsApp mock) => mock.Sent);
+
+        return app;
     }
 }
 

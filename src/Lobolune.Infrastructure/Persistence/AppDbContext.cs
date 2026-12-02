@@ -25,6 +25,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenant
 
     public DbSet<KnowledgeChunk> KnowledgeChunks => Set<KnowledgeChunk>();
 
+    // Tablas de plataforma: sin filtro de tenant. Solo las usan la autenticación y los endpoints que validan acceso.
+    public DbSet<User> Users => Set<User>();
+
+    public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
+
+    public DbSet<LoginToken> LoginTokens => Set<LoginToken>();
+
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+
+    public DbSet<ChannelConnection> ChannelConnections => Set<ChannelConnection>();
+
     /// <summary>
     /// Usado por los filtros globales: EF lo evalúa en cada consulta, así ninguna
     /// consulta puede devolver datos de otro tenant. Sin tenant resuelto no devuelve nada.
@@ -58,6 +69,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenant
             e.HasQueryFilter(c => c.TenantId == CurrentTenantId);
             e.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(c => new { c.TenantId, c.UpdatedAt });
+            e.HasIndex(c => new { c.TenantId, c.Channel, c.ExternalUserId });
             e.HasMany(c => c.Messages).WithOne().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -68,6 +80,47 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenant
             e.HasQueryFilter(m => m.TenantId == CurrentTenantId);
             e.HasIndex(m => new { m.ConversationId, m.CreatedAt });
             e.Property(m => m.Role).HasMaxLength(20);
+            e.HasIndex(m => new { m.TenantId, m.ExternalMessageId }).HasFilter("\"ExternalMessageId\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<User>(e =>
+        {
+            e.ToTable("users");
+            e.HasIndex(u => u.Email).IsUnique();
+            e.Property(u => u.Email).HasMaxLength(320);
+        });
+
+        modelBuilder.Entity<TenantMember>(e =>
+        {
+            e.ToTable("tenant_members");
+            e.HasKey(m => new { m.TenantId, m.UserId });
+            e.HasIndex(m => m.UserId);
+            e.Property(m => m.Role).HasConversion<string>().HasMaxLength(20);
+            e.HasOne(m => m.User).WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<LoginToken>(e =>
+        {
+            e.ToTable("login_tokens");
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserSession>(e =>
+        {
+            e.ToTable("user_sessions");
+            e.HasIndex(s => s.TokenHash).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChannelConnection>(e =>
+        {
+            e.ToTable("channel_connections");
+            e.HasIndex(c => new { c.Channel, c.ExternalId }).IsUnique();
+            e.HasIndex(c => new { c.TenantId, c.Channel }).IsUnique();
+            e.Property(c => c.Channel).HasMaxLength(30);
+            e.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<KnowledgeDocument>(e =>

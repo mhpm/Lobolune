@@ -16,8 +16,9 @@ public static class ApiKeys
     public static string Hash(string key) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
 
-    private static string RandomToken() =>
-        Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))
+    /// <summary>Token aleatorio apto para URL: enlaces de acceso, sesiones, tokens de verificación.</summary>
+    public static string RandomToken(int bytes = 24) =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(bytes))
             .Replace('+', '-')
             .Replace('/', '_')
             .TrimEnd('=');

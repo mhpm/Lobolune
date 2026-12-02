@@ -9,6 +9,15 @@
     <None Update="Development\demo-faq.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- Compila el panel (React) dentro de wwwroot/panel la primera vez, o cuando se pide con -p:BuildPanel=true. -->
+  <PropertyGroup>
+    <PanelDir>$(MSBuildProjectDirectory)\..\Lobolune.Panel</PanelDir>
+  </PropertyGroup>
+  <Target Name="BuildPanel" BeforeTargets="Build" Condition="'$(BuildPanel)' == 'true' Or !Exists('wwwroot\panel\index.html')">
+    <Exec Command="npm install" WorkingDirectory="$(PanelDir)" Condition="!Exists('$(PanelDir)\node_modules')" />
+    <Exec Command="npm run build" WorkingDirectory="$(PanelDir)" />
+  </Target>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>

@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Lobolune.Api.Tenancy;
 using Lobolune.Core.Abstractions;
 using Lobolune.Core.Agent;
 using Lobolune.Core.Domain;
+using Lobolune.Infrastructure.Persistence;
 
 namespace Lobolune.Api.Endpoints;
 
@@ -84,7 +87,70 @@ public static class PublicEndpoints
             }
 
             var messages = await conversations.GetRecentMessagesAsync(id, 100, ct);
-            return Results.Ok(messages.Select(m => new MessageDto(m.Role, m.Content, m.CreatedAt)));
+            return Results.Ok(messages.Select(m => new MessageDto(m.Role, m.Content, m.CreatedAt, m.AuthorName)));
+        });
+
+        // --- Solo con la clave secreta: para atender desde el sistema de la empresa (su ERP, su CRM, su helpdesk). ---
+
+        var server = v1.MapGroup("").AddEndpointFilter(async (context, next) =>
+            TenantResolutionMiddleware.UsesSecretKey(context.HttpContext)
+                ? await next(context)
+                : Results.Problem("Este endpoint requiere la clave secreta (sk_).", statusCode: StatusCodes.Status403Forbidden));
+
+        server.MapGet("/conversations", async (ConversationStatus? status, string? channel, AppDbContext db, CancellationToken ct) =>
+        {
+            var query = db.Conversations.AsNoTracking();
+            if (status is not null)
+            {
+                query = query.Where(c => c.Status == status);
+            }
+
+            if (!string.IsNullOrWhiteSpace(channel))
+            {
+                query = query.Where(c => c.Channel == channel);
+            }
+
+            return await query
+                .OrderByDescending(c => c.UpdatedAt)
+                .Take(100)
+                .Select(c => new ConversationSummary(
+                    c.Id, c.Channel, c.ExternalUserId, c.ContactName, c.Status, c.CreatedAt, c.UpdatedAt,
+                    c.Messages.Count,
+                    c.Messages.OrderByDescending(m => m.CreatedAt).Select(m => m.Content).FirstOrDefault()))
+                .ToListAsync(ct);
+        });
+
+        server.MapPost("/conversations/{id:guid}/reply", async (Guid id, ApiHumanReplyRequest request, HumanReplyService replies, CancellationToken ct) =>
+        {
+            var message = request.Message?.Trim() ?? "";
+            if (message.Length == 0 || message.Length > HumanReplyService.MaxLength)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["message"] = [$"El mensaje debe tener entre 1 y {HumanReplyService.MaxLength} caracteres."],
+                });
+            }
+
+            try
+            {
+                return Results.Ok(await replies.ReplyAsync(id, message, request.AuthorName, ct));
+            }
+            catch (ConversationNotFoundException)
+            {
+                return Results.NotFound();
+            }
+        });
+
+        server.MapPut("/conversations/{id:guid}/status", async (Guid id, UpdateConversationStatusRequest request, IConversationStore conversations, CancellationToken ct) =>
+        {
+            var conversation = await conversations.GetAsync(id, ct);
+            if (conversation is null)
+            {
+                return Results.NotFound();
+            }
+
+            await conversations.SetStatusAsync(conversation, request.Status, ct);
+            return Results.NoContent();
         });
 
         return app;

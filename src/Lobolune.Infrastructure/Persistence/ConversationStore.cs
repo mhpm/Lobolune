@@ -7,7 +7,11 @@ namespace Lobolune.Infrastructure.Persistence;
 public sealed class ConversationStore(AppDbContext db, ITenantContext tenantContext, TimeProvider timeProvider)
     : IConversationStore
 {
-    public async Task<Conversation> CreateAsync(string channel, string? externalUserId, CancellationToken cancellationToken)
+    public async Task<Conversation> CreateAsync(
+        string channel,
+        string? externalUserId,
+        CancellationToken cancellationToken,
+        string? contactName = null)
     {
         var now = timeProvider.GetUtcNow();
         var conversation = new Conversation
@@ -15,6 +19,7 @@ public sealed class ConversationStore(AppDbContext db, ITenantContext tenantCont
             TenantId = tenantContext.RequiredTenant.Id,
             Channel = channel,
             ExternalUserId = externalUserId,
+            ContactName = contactName,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -26,6 +31,12 @@ public sealed class ConversationStore(AppDbContext db, ITenantContext tenantCont
 
     public Task<Conversation?> GetAsync(Guid conversationId, CancellationToken cancellationToken) =>
         db.Conversations.FirstOrDefaultAsync(c => c.Id == conversationId, cancellationToken);
+
+    public Task<Conversation?> FindLatestAsync(string channel, string externalUserId, CancellationToken cancellationToken) =>
+        db.Conversations
+            .Where(c => c.Channel == channel && c.ExternalUserId == externalUserId)
+            .OrderByDescending(c => c.UpdatedAt)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ConversationMessage>> GetRecentMessagesAsync(
         Guid conversationId,
@@ -43,22 +54,39 @@ public sealed class ConversationStore(AppDbContext db, ITenantContext tenantCont
         return latest;
     }
 
-    public async Task AddMessageAsync(
+    public async Task<ConversationMessage> AddMessageAsync(
         Conversation conversation,
         string role,
         string content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? authorName = null,
+        string? externalMessageId = null)
     {
         var now = timeProvider.GetUtcNow();
-        db.Messages.Add(new ConversationMessage
+        var message = new ConversationMessage
         {
             TenantId = conversation.TenantId,
             ConversationId = conversation.Id,
             Role = role,
             Content = content,
+            AuthorName = authorName,
+            ExternalMessageId = externalMessageId,
             CreatedAt = now,
-        });
+        };
+
+        db.Messages.Add(message);
         conversation.UpdatedAt = now;
+        await db.SaveChangesAsync(cancellationToken);
+        return message;
+    }
+
+    public Task<bool> ExternalMessageExistsAsync(string externalMessageId, CancellationToken cancellationToken) =>
+        db.Messages.AnyAsync(m => m.ExternalMessageId == externalMessageId, cancellationToken);
+
+    public async Task SetDeliveryAsync(ConversationMessage message, ChannelDelivery delivery, CancellationToken cancellationToken)
+    {
+        message.ExternalMessageId ??= delivery.ExternalMessageId;
+        message.DeliveryError = delivery.Sent ? null : delivery.Error ?? "El canal no aceptó el mensaje.";
         await db.SaveChangesAsync(cancellationToken);
     }
 

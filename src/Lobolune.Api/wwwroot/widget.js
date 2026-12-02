@@ -12,7 +12,8 @@
 (function () {
   'use strict';
 
-  var script = document.currentScript;
+  // currentScript es null en algunos cargadores; se busca la etiqueta como respaldo.
+  var script = document.currentScript || document.querySelector('script[src*="widget.js"][data-key]');
   if (!script || window.Lobolune) return;
 
   var apiKey = script.getAttribute('data-key');
@@ -22,11 +23,14 @@
   }
 
   var apiBase = (script.getAttribute('data-api') || new URL(script.src).origin).replace(/\/$/, '');
-  var userToken = script.getAttribute('data-user-token') || null;
+  // El sitio puede dejar el token antes de que cargue el widget: window.LoboluneConfig = { userToken }.
+  var preset = window.LoboluneConfig || {};
+  var userToken = preset.userToken || script.getAttribute('data-user-token') || null;
   var externalUserId = script.getAttribute('data-user-id') || null;
   var storageKey = 'lobolune:' + apiKey;
 
-  var state = { config: null, conversationId: null, open: false, busy: false };
+  var state = { config: null, conversationId: null, open: false, busy: false, humanSeen: 0, watching: false, timer: null };
+  var POLL_MS = 8000;
 
   function storageGet() {
     try { return sessionStorage.getItem(storageKey); } catch (e) { return null; }
@@ -77,6 +81,8 @@
     '.msg.assistant{background:#fff;border:1px solid #e5e5e5;align-self:flex-start;border-bottom-left-radius:4px}' +
     '.msg.user{background:var(--sa-color);color:#fff;align-self:flex-end;border-bottom-right-radius:4px}' +
     '.msg.system{align-self:center;background:none;color:#666;font-size:12px;text-align:center}' +
+    '.msg.human{background:#fff;border:1px solid var(--sa-color);align-self:flex-start;border-bottom-left-radius:4px}' +
+    '.msg .who{display:block;font-size:11px;font-weight:600;color:var(--sa-color);margin-bottom:3px}' +
     '.typing{align-self:flex-start;color:#888;font-size:13px;padding:4px 2px}' +
     'form{display:flex;gap:8px;padding:10px;border-top:1px solid #eee;background:#fff}' +
     'textarea{flex:1;resize:none;border:1px solid #ddd;border-radius:10px;padding:9px 10px;font-size:14px;max-height:110px;outline:none;color:#111;background:#fff}' +
@@ -103,10 +109,18 @@
 
   host.style.setProperty('--sa-color', '#2563eb');
 
-  function addMessage(role, text) {
+  function addMessage(role, text, author) {
     var el = document.createElement('div');
     el.className = 'msg ' + role;
-    el.textContent = text; // nunca innerHTML con contenido del modelo
+    if (role === 'human') {
+      var who = document.createElement('span');
+      who.className = 'who';
+      who.textContent = author ? author + ', equipo de soporte' : 'Equipo de soporte';
+      el.appendChild(who);
+      el.appendChild(document.createTextNode(text)); // nunca innerHTML con contenido externo
+    } else {
+      el.textContent = text; // nunca innerHTML con contenido del modelo
+    }
     list.appendChild(el);
     list.scrollTop = list.scrollHeight;
     return el;
@@ -151,7 +165,9 @@
       state.conversationId = id;
       list.textContent = '';
       if (messages.length === 0) addMessage('assistant', state.config.welcomeMessage);
-      messages.forEach(function (m) { addMessage(m.role, m.content); });
+      messages.forEach(function (m) { addMessage(m.role, m.content, m.authorName); });
+      state.humanSeen = messages.filter(function (m) { return m.role === 'human'; }).length;
+      if (state.humanSeen > 0) watchForHumanReplies();
     } catch (e) {
       if (e.status === 404) return startConversation();
       throw e;
@@ -170,7 +186,10 @@
     try {
       var result = await api('/v1/conversations/' + state.conversationId + '/messages', 'POST', { message: text });
       addMessage('assistant', result.reply);
-      if (result.escalated) addMessage('system', 'Tu conversación fue derivada a una persona del equipo.');
+      if (result.escalated && !state.watching) {
+        addMessage('system', 'Tu conversación fue derivada a una persona del equipo. Sus respuestas aparecerán aquí.');
+        watchForHumanReplies();
+      }
     } catch (e) {
       if (e.status === 404 && !retried) {
         await startConversation();
@@ -182,12 +201,35 @@
     }
   }
 
+  // Cuando la conversación está con una persona, revisa cada pocos segundos si respondió
+  // (solo mientras el chat está abierto, para no gastar peticiones).
+  function watchForHumanReplies() {
+    state.watching = true;
+    schedulePoll();
+  }
+
+  function schedulePoll() {
+    clearTimeout(state.timer);
+    if (state.watching && state.open) state.timer = setTimeout(pollHumanReplies, POLL_MS);
+  }
+
+  async function pollHumanReplies() {
+    try {
+      var messages = await api('/v1/conversations/' + state.conversationId + '/messages');
+      var human = messages.filter(function (m) { return m.role === 'human'; });
+      human.slice(state.humanSeen).forEach(function (m) { addMessage('human', m.content, m.authorName); });
+      state.humanSeen = human.length;
+    } catch (e) { /* reintenta en el siguiente ciclo */ }
+    schedulePoll();
+  }
+
   async function open() {
     state.open = true;
     panel.classList.add('open');
     input.focus();
     try {
       await ensureConversation();
+      if (state.watching) pollHumanReplies();
     } catch (e) {
       console.error('[lobolune]', e);
       addMessage('system', 'El chat no está disponible en este momento.');
@@ -196,6 +238,7 @@
 
   function close() {
     state.open = false;
+    clearTimeout(state.timer);
     panel.classList.remove('open');
   }
 
@@ -231,7 +274,10 @@
     setUserToken: function (token) { userToken = token || null; },
     reset: function () {
       storageSet(null);
+      clearTimeout(state.timer);
       state.conversationId = null;
+      state.watching = false;
+      state.humanSeen = 0;
       list.textContent = '';
     },
   };

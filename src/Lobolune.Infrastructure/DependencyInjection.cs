@@ -5,6 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Pgvector.EntityFrameworkCore;
 using Lobolune.Core.Abstractions;
 using Lobolune.Infrastructure.AI;
+using Lobolune.Infrastructure.Channels;
+using Lobolune.Infrastructure.Channels.WhatsApp;
+using Lobolune.Infrastructure.Email;
 using Lobolune.Infrastructure.Escalation;
 using Lobolune.Infrastructure.Knowledge;
 using Lobolune.Infrastructure.Persistence;
@@ -23,6 +26,9 @@ public static class DependencyInjection
             ?? throw new InvalidOperationException("Falta ConnectionStrings:Default.");
 
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
+        services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.SectionName));
         services.AddSingleton(TimeProvider.System);
 
         services.AddDbContext<AppDbContext>(options =>
@@ -38,10 +44,31 @@ public static class DependencyInjection
             sp.GetRequiredService<AiClientFactory>().CreateEmbeddingGenerator());
 
         services.AddSingleton<IToolFactory, HttpToolFactory>();
-        services.AddSingleton<IEscalationNotifier, WebhookEscalationNotifier>();
+
+        // Aviso de escalamiento: webhook de la empresa + correo a su equipo.
+        services.AddSingleton<WebhookEscalationNotifier>();
+        services.AddScoped<IEscalationNotifier, EscalationNotifier>();
+
+        // Correo: se encola y lo envía un worker en segundo plano.
+        services.AddSingleton<QueuedEmailSender>();
+        services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<QueuedEmailSender>());
+        services.AddHostedService<EmailDeliveryWorker>();
+        if (string.Equals(configuration["Email:Provider"], "smtp", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IEmailTransport, SmtpEmailTransport>();
+        }
+        else
+        {
+            services.AddSingleton<IEmailTransport, LogEmailTransport>();
+        }
+
+        // Canales: cada canal "push" registra su IChannelSender.
+        services.AddScoped<IChannelDispatcher, ChannelDispatcher>();
+        services.AddScoped<IChannelSender, WhatsAppSender>();
 
         services.AddHttpClient(HttpToolFactory.ClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
         services.AddHttpClient(WebhookEscalationNotifier.ClientName, c => c.Timeout = TimeSpan.FromSeconds(10));
+        services.AddHttpClient(WhatsAppSender.ClientName, c => c.Timeout = TimeSpan.FromSeconds(15));
 
         return services;
     }

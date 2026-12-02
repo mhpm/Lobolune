@@ -15,20 +15,25 @@ src/
 ├── Lobolune.Core/            # Dominio y lógica, sin dependencias de infraestructura
 │   ├── Domain/                   # Tenant, TenantConfig, Conversation, KnowledgeDocument, validador
 │   ├── Abstractions/             # Interfaces (ITenantContext, IKnowledgeBase, IToolFactory...)
-│   ├── Agent/                    # AgentService (orquestador) y PromptBuilder
+│   ├── Agent/                    # AgentService (orquestador), PromptBuilder, HumanReplyService
 │   └── Knowledge/                # TextChunker
 ├── Lobolune.Infrastructure/  # Implementaciones
-│   ├── Persistence/              # AppDbContext (filtros por tenant), ConversationStore
+│   ├── Persistence/              # AppDbContext (filtros por tenant), ConversationStore, Migrations/
 │   ├── Knowledge/                # RAG con pgvector
 │   ├── AI/                       # AiClientFactory: único lugar que conoce al proveedor
 │   ├── Tools/                    # Tools HTTP configurables por tenant
-│   ├── Escalation/               # Handoff a humano por webhook
+│   ├── Channels/                 # IChannelSender por canal (WhatsApp) y el dispatcher
+│   ├── Email/                    # Cola de correos y transportes (log, SMTP)
+│   ├── Escalation/               # Aviso al equipo de la empresa: correo y webhook
 │   └── Tenancy/                  # TenantContext, generación y hash de API keys
 └── Lobolune.Api/             # Host HTTP
+    ├── Auth/                     # Sesiones del panel, roles y enlaces de acceso
+    ├── Channels/                 # Cola y worker de mensajes entrantes (WhatsApp)
     ├── Tenancy/                  # Middleware que resuelve el tenant por X-Api-Key
-    ├── Endpoints/                # /v1 (pública) y /admin (plataforma)
-    ├── Development/              # Esquema, tenant demo, ERP simulado (solo Development)
-    └── wwwroot/                  # widget.js embebible + demo.html
+    ├── Endpoints/                # /v1 (pública), /admin (panel), /auth, /channels
+    ├── Development/              # Migraciones, datos demo, ERP y WhatsApp simulados (solo Development)
+    └── wwwroot/                  # widget.js embebible, demo.html y el panel compilado (panel/)
+└── Lobolune.Panel/           # Panel de administración (React + Vite), se compila en wwwroot/panel
 ```
 
 ## Flujo de un mensaje
@@ -38,7 +43,9 @@ src/
 3. `AgentService` carga el historial y busca en el conocimiento del tenant (pgvector).
 4. `PromptBuilder` arma el system prompt con la persona, las reglas y el contexto.
 5. El `IChatClient` con `UseFunctionInvocation()` llama al modelo y ejecuta las tools (APIs del cliente) que el modelo pida, hasta `MaxToolIterations` rondas.
-6. Si el modelo llama a `escalar_a_humano`, la conversación pasa a `Escalated` y se dispara el webhook del tenant.
+6. Si el modelo llama a `escalar_a_humano`, la conversación pasa a `Escalated`: les llega un correo a las personas del equipo de esa empresa y se dispara su webhook, si tiene uno.
+
+Por WhatsApp el inicio cambia: Meta llama a `POST /channels/whatsapp/webhook`, se verifica la firma, el mensaje entra a una cola y un worker lo pasa por los pasos 3 a 6. La respuesta sale por la API de WhatsApp en lugar de la respuesta HTTP.
 
 ## Correr en local
 
@@ -56,15 +63,82 @@ dotnet user-secrets set "AI:Providers:gemini:ApiKey" "TU_API_KEY" --project src/
 dotnet run --project src/Lobolune.Api
 ```
 
-Abre http://localhost:5080/demo.html y prueba el chat. En Development se crea el tenant **demo**:
+Abre http://localhost:5080/panel/ o http://localhost:5080/demo.html para ver el chat como lo vería un cliente. Al arrancar se aplican las migraciones y, en Development, se crea el tenant **demo**:
 
 | Dato | Valor |
 |---|---|
 | Clave pública (widget) | `pk_demo_local` |
 | Clave secreta (servidor) | `sk_demo_local` |
-| Clave de admin | `dev-admin-key` |
+| Clave de admin (dueño de la plataforma) | `dev-admin-key` |
+| Dueño de la plataforma | `dueno@lobolune.local` |
+| Administradora de la empresa demo | `admin@acme.local` |
+| Agente de la empresa demo | `agente@acme.local` |
+| WhatsApp simulado | Phone number ID `100200300400` |
 
-El tenant demo trae una tool `consultar_pedido` contra un ERP simulado (`/dev/mock-erp/orders/{id}`) y un FAQ de ejemplo. Si arrancaste sin API key, el FAQ no se carga: configura la key y reinicia. En [requests.http](requests.http) hay ejemplos de todas las llamadas.
+Para entrar con un correo, escríbelo en el panel: en Development el enlace aparece en pantalla y en la consola de la API (no se envían correos). También puedes entrar con la clave de admin.
+
+El tenant demo trae una tool `consultar_pedido` contra un ERP simulado (`/dev/mock-erp/orders/{id}`), un FAQ de ejemplo y un WhatsApp simulado: lo que el asistente o el equipo envían a WhatsApp queda en `GET /dev/mock-whatsapp/sent`, y un número que termina en `0000` simula la ventana de 24 horas vencida. Si arrancaste sin API key, el FAQ no se carga: configura la key y reinicia. En [requests.http](requests.http) hay ejemplos de las llamadas.
+
+## Panel de administración
+
+En `/panel/` se gestiona cada empresa sin tocar JSON:
+
+- **Conocimiento:** subir PDF, Word, texto, Markdown, CSV o HTML (hasta 10 MB), pegar texto y ver en qué fragmentos se dividió cada documento.
+- **Comportamiento:** persona, reglas, instrucciones adicionales, temas que siempre pasan a una persona, webhook de aviso y modelo.
+- **Acciones:** las tools HTTP y la clave secreta que reciben tus APIs.
+- **Apariencia:** título, bienvenida y color del widget, con vista previa.
+- **Canales e integración:** dominios permitidos del chat, conexión de WhatsApp, claves y código listo para copiar (Next.js, HTML o servidor).
+- **Equipo:** quién de la empresa entra al panel, con qué rol y quién recibe el correo de aviso.
+- **Conversaciones:** bandeja de todos los canales para leer, responder como persona, devolver al asistente o cerrar. Se actualiza sola cada 10 segundos.
+- **Probar el asistente:** chat de prueba con la configuración guardada, que muestra en qué documentos se basó.
+
+La luna de cada empresa se llena con los pasos de configuración completados.
+
+### Quién entra y qué ve
+
+| Rol | Cómo entra | Qué puede hacer |
+|---|---|---|
+| Dueño de la plataforma | Enlace por correo, si su correo está en `Admin:OwnerEmails`; o la clave de admin (`Admin:ApiKey`) | Todo, en todas las empresas: crear empresas, pausarlas, ver modelos de IA |
+| Administrador de una empresa | Enlace por correo | Configurar su asistente, canales y equipo. Solo ve su empresa |
+| Agente de una empresa | Enlace por correo | Solo la bandeja de conversaciones de su empresa |
+
+No hay contraseñas: la persona escribe su correo y recibe un enlace de un solo uso (20 minutos; las invitaciones duran 3 días). Al abrirlo queda una sesión de 30 días en una cookie `HttpOnly`. Una persona puede pertenecer a varias empresas con roles distintos.
+
+## Equipo y escalaciones
+
+Cada empresa atiende a sus propios clientes; el dueño de la plataforma no interviene.
+
+1. El dueño crea la empresa en **Nueva empresa** y escribe el correo de su administrador: le llega la invitación en ese momento. Si lo deja vacío, puede invitarlo después desde la pestaña Equipo.
+2. Ese administrador entra con el enlace e invita a su equipo de soporte como agentes.
+3. Cuando el asistente escala una conversación, cada persona con "Avisar por correo" recibe un correo con el enlace directo a esa conversación.
+4. Responden desde el panel. La respuesta llega por el mismo canal por el que escribió el cliente: el widget o WhatsApp.
+
+Si la empresa prefiere atender desde su propio sistema (su ERP o su CRM), puede hacerlo con su clave secreta: listar las conversaciones escaladas, responder y cambiar su estado con la API `/v1` (ver tabla abajo). El webhook de escalación sigue disponible para avisar a Slack, a un CRM o a lo que usen.
+
+## Canales
+
+El agente es el mismo en todos los canales: mismos documentos, reglas, acciones y bandeja. Cada conversación guarda su `channel` (`web`, `api`, `whatsapp`).
+
+- **Canales de consulta** (`web`, `api`): el cliente pide la respuesta y luego consulta el historial. No necesitan nada más.
+- **Canales de envío** (`whatsapp`): Lobolune envía los mensajes. Cada uno implementa `IChannelSender`; `IChannelDispatcher` elige el correcto, y `HumanReplyService` lo usa tanto desde el panel como desde la API. Agregar Telegram, Instagram o correo es implementar un `IChannelSender` más, su webhook de entrada y su sección en el panel.
+
+### WhatsApp
+
+Usa la **WhatsApp Cloud API** de Meta. Cada empresa conecta su propio número desde el panel; todas comparten una sola URL de webhook (`/channels/whatsapp/webhook`) y los mensajes se enrutan por el Phone number ID. Guía completa: [docs/whatsapp.md](docs/whatsapp.md).
+
+- La firma `X-Hub-Signature-256` se valida con el secreto de la app de cada conexión (o `WhatsApp:AppSecret` si todas usan una sola app de Meta).
+- Los mensajes repetidos por Meta se descartan por su `wamid`.
+- Un mismo cliente se procesa en orden; clientes distintos en paralelo.
+- Si el cliente manda una imagen, un audio o una ubicación, el asistente le pide que lo escriba (todavía no procesa archivos).
+- Fuera de la ventana de 24 horas WhatsApp rechaza los mensajes libres. El panel muestra el error en el mensaje que no se entregó.
+
+El panel se compila solo la primera vez que compilas la API (si falta `wwwroot/panel/index.html`). Para recompilarlo tras cambios, `npm run build` en `src/Lobolune.Panel` o `dotnet build -p:BuildPanel=true`. Para desarrollarlo con recarga en caliente:
+
+```bash
+cd src/Lobolune.Panel && npm run dev
+```
+
+Abre http://localhost:5173/panel/ (redirige `/admin`, `/auth` y `/v1` a la API en el puerto 5080). Para entrar con correo en ese modo, abre el enlace cambiando el puerto a 5173, porque la cookie de sesión queda en el origen donde se canjea.
 
 ## Proveedor y modelo de IA
 
@@ -136,35 +210,19 @@ Para que el agente consulte datos del ERP, el ERP expone endpoints y estos se re
 - `auth: "EndUserToken"`: reenvía el token del usuario logueado. El ERP aplica sus propios permisos, así el agente nunca ve datos que ese usuario no podría ver.
 - `requiresConfirmation: true`: para acciones que modifican datos. El agente pide confirmación antes de ejecutarlas.
 
-### MultiplyNet (Next.js)
+### Aplicaciones Next.js
 
-Opción rápida, el widget:
+Guía paso a paso en [docs/integracion-nextjs.md](docs/integracion-nextjs.md), con el patrón de token firmado para las acciones con la sesión del usuario. La pestaña Canales e integración del panel genera el código con las claves de cada empresa.
 
-```tsx
-import Script from "next/script";
+La configuración y el conocimiento de cada empresa viven en la base de datos de Lobolune; este repositorio no guarda nada de un cliente en particular.
 
-<Script src="https://TU-AGENTE/widget.js" data-key="pk_..." strategy="lazyOnload" />
-```
+### Respuestas humanas en el widget
 
-Opción con UI propia: un Route Handler que usa la clave secreta en el servidor, para que nunca llegue al navegador:
-
-```ts
-// app/api/support/route.ts
-export async function POST(req: Request) {
-  const { conversationId, message } = await req.json();
-  const res = await fetch(`${process.env.LOBOLUNE_URL}/v1/conversations/${conversationId}/messages`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Api-Key": process.env.LOBOLUNE_SECRET_KEY!,
-    },
-    body: JSON.stringify({ message }),
-  });
-  return Response.json(await res.json(), { status: res.status });
-}
-```
+Cuando una conversación está escalada, el widget consulta el historial cada 8 segundos mientras está abierto y muestra las respuestas del equipo con el nombre de quien respondió ("Marta, equipo de soporte"). Si el sitio fija el token del usuario antes de que cargue el widget, usa `window.LoboluneConfig = { userToken }`.
 
 ## API
+
+Columna Auth: `pk/sk` clave pública o secreta, `sk` solo secreta. En `/admin`: **dueño** solo el dueño de la plataforma, **admin** administrador de esa empresa (o el dueño), **agente** cualquier miembro de esa empresa. El panel autentica con la cookie de sesión y el header `X-Lobolune-Panel: 1`; los scripts pueden usar `X-Admin-Key`.
 
 | Método | Ruta | Auth | Descripción |
 |---|---|---|---|
@@ -172,15 +230,58 @@ export async function POST(req: Request) {
 | POST | `/v1/conversations` | pk/sk | Crea una conversación |
 | POST | `/v1/conversations/{id}/messages` | pk/sk | Envía un mensaje y devuelve la respuesta del agente |
 | GET | `/v1/conversations/{id}/messages` | pk/sk | Historial |
-| GET/POST | `/admin/tenants` | admin | Lista o crea tenants (devuelve las claves) |
+| GET | `/v1/conversations?status=&channel=` | sk | Conversaciones de la empresa (ej. `Escalated`) |
+| POST | `/v1/conversations/{id}/reply` | sk | Responde como persona (`message`, `authorName`); sale por el canal del cliente |
+| PUT | `/v1/conversations/{id}/status` | sk | `Open`, `Escalated` o `Closed` |
+| POST | `/auth/login-link` | público | Envía el enlace de acceso (misma respuesta exista o no el correo) |
+| POST | `/auth/verify` | público | Canjea el enlace y crea la sesión |
+| GET | `/auth/me` / POST `/auth/logout` | sesión | Quién soy y en qué empresas, cerrar sesión |
+| GET | `/admin/tenants` | sesión | Empresas a las que pertenezco (todas para el dueño) |
+| POST | `/admin/tenants` | dueño | Crea una empresa (devuelve las claves). Con `adminEmail` y `adminName` opcionales invita a su administrador |
+| PUT | `/admin/tenants/{id}` | dueño | Cambia nombre o pausa/activa la empresa |
 | PUT | `/admin/tenants/{id}/config` | admin | Actualiza la configuración (se valida) |
 | PUT | `/admin/tenants/{id}/tools-secret` | admin | Secreto para las tools |
 | POST | `/admin/tenants/{id}/keys/rotate` | admin | Rota las claves |
-| POST/GET | `/admin/tenants/{id}/knowledge` | admin | Carga o lista documentos |
-| DELETE | `/admin/tenants/{id}/knowledge/{docId}` | admin | Borra un documento |
-| GET | `/admin/tenants/{id}/conversations?status=` | admin | Conversaciones (ej. `Escalated`) |
-| GET | `/admin/ai/providers/{name}/models` | admin | Modelos disponibles de un proveedor |
-| POST | `/admin/tenants/{id}/conversations/{cid}/close` | admin | Cierra una conversación |
+| POST/GET | `/admin/tenants/{id}/knowledge` | admin | Carga texto o lista documentos |
+| POST | `/admin/tenants/{id}/knowledge/upload` | admin | Sube un archivo (multipart `file`, opcional `title`) |
+| GET/DELETE | `/admin/tenants/{id}/knowledge/{docId}` | admin | Documento con sus fragmentos, o lo borra |
+| GET/POST | `/admin/tenants/{id}/members` | admin | Equipo, o invita a alguien (`email`, `name`, `role`) |
+| PUT/DELETE | `/admin/tenants/{id}/members/{userId}` | admin | Cambia rol o aviso, o quita a la persona (cada quien puede cambiar su propio aviso) |
+| GET/PUT/DELETE | `/admin/tenants/{id}/channels/whatsapp` | admin | Conexión de WhatsApp de la empresa |
+| GET | `/admin/tenants/{id}/conversations?status=` | agente | Conversaciones |
+| GET | `/admin/tenants/{id}/conversations/{cid}` | agente | Resumen de una conversación |
+| GET | `/admin/tenants/{id}/conversations/{cid}/messages` | agente | Historial, con autor y errores de entrega |
+| PUT | `/admin/tenants/{id}/conversations/{cid}/status` | agente | `Open`, `Escalated` o `Closed` |
+| POST | `/admin/tenants/{id}/conversations/{cid}/reply` | agente | Responde como persona del equipo |
+| POST | `/admin/tenants/{id}/playground` | admin | Chat de prueba con la configuración guardada |
+| GET | `/admin/ai/providers/{name}/models` | dueño | Modelos disponibles de un proveedor |
+| GET/POST | `/channels/whatsapp/webhook` | firma de Meta | Verificación y mensajes entrantes de WhatsApp |
+
+## Base de datos y migraciones
+
+El esquema se maneja con migraciones de EF Core (`src/Lobolune.Infrastructure/Persistence/Migrations`) y se aplica solo al arrancar. Una base creada antes con `EnsureCreated` se adopta sin perder datos. Para agregar una migración después de cambiar el modelo:
+
+```bash
+dotnet tool restore
+```
+
+```bash
+dotnet ef migrations add NombreDelCambio --project src/Lobolune.Infrastructure --startup-project src/Lobolune.Infrastructure --output-dir Persistence/Migrations
+```
+
+## Configuración para producción
+
+| Clave | Para qué |
+|---|---|
+| `App:PublicBaseUrl` | URL pública de Lobolune, ej. `https://soporte.tudominio.com`. Se usa en los enlaces de los correos y en la URL del webhook de WhatsApp |
+| `Email:Provider` | `smtp` en producción (`log` solo escribe los correos en la consola) |
+| `Email:From` | Remitente, ej. `Lobolune <soporte@tudominio.com>` |
+| `Email:SmtpHost`, `SmtpPort`, `SmtpUser`, `SmtpPassword`, `SmtpEnableSsl` | Servidor SMTP (Resend, SendGrid, Amazon SES, Gmail Workspace...) |
+| `WhatsApp:AppSecret` | Opcional: secreto de la app de Meta si todas las empresas usan una sola app tuya |
+| `Admin:OwnerEmails` | Tu correo (o varios) como dueño de la plataforma. Como variable de entorno: `Admin__OwnerEmails=tu@correo.com,otro@correo.com` |
+| `Admin:ApiKey` | Clave de respaldo del dueño, para scripts o si el correo falla; larga y aleatoria |
+
+Al arrancar fuera de Development, la API avisa en el log si falta `App:PublicBaseUrl` o si los correos no salen por SMTP. Las contraseñas van en variables de entorno o en un gestor de secretos, no en `appsettings.json`.
 
 ## Seguridad incluida
 
@@ -190,14 +291,18 @@ export async function POST(req: Request) {
 - Los parámetros de las tools se escapan y el host final debe coincidir con el configurado (anti-SSRF básico). http solo se acepta contra localhost.
 - El prompt trata documentos y respuestas de tools como datos, no como instrucciones.
 - El widget renderiza con `textContent` (sin XSS desde el modelo).
+- Panel: enlaces de acceso de un solo uso guardados como hash, sesión en cookie `HttpOnly` + `SameSite=Strict`, header obligatorio en peticiones que modifican datos, y 404 en lugar de 403 al pedir una empresa ajena. `/auth` tiene rate limiting por IP.
+- WhatsApp: firma de Meta verificada en cada mensaje; el nombre de perfil del cliente se limpia antes de llegar al prompt.
 
 ## Pendiente antes de producción
 
-- [ ] Migraciones de EF Core en lugar de `EnsureCreated`
-- [ ] Cifrar `ToolsSecret` en reposo (Data Protection o Key Vault)
+- [ ] Cifrar `ToolsSecret` y los tokens de WhatsApp en reposo (Data Protection o Key Vault)
+- [ ] Cola de mensajes entrantes durable (hoy es en memoria: si la API se reinicia con mensajes en cola, se pierden y Meta no los reintenta porque ya respondimos 200)
+- [ ] Plantillas de WhatsApp para escribirle al cliente fuera de la ventana de 24 horas
+- [ ] WhatsApp: imágenes, audios y documentos; webhooks de estado (entregado, leído)
 - [ ] Streaming de respuestas (SSE o SignalR)
-- [ ] Panel de administración web y bandeja para que los humanos respondan conversaciones escaladas
-- [ ] Ingesta de PDF/Word/URLs en segundo plano (hoy se carga texto)
-- [ ] Canales adicionales (WhatsApp, email)
+- [ ] Ingesta en segundo plano para archivos grandes, e ingesta de URLs
+- [ ] Más canales (Telegram, Instagram, correo) sobre `IChannelSender`
+- [ ] Avisos además del correo (push del navegador o del celular para el equipo)
 - [ ] Métricas de costo por tenant y límites de uso por plan
 - [ ] Set de preguntas de evaluación por tenant para validar el modelo antes de cada cambio

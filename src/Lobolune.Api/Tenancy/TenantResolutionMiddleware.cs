@@ -51,8 +51,13 @@ public sealed class TenantResolutionMiddleware(RequestDelegate next, ILogger<Ten
         }
 
         tenantContext.Set(tenant);
+        context.Items[UsesSecretKeyItem] = key.StartsWith(ApiKeys.SecretPrefix, StringComparison.Ordinal);
         await next(context);
     }
+
+    public const string UsesSecretKeyItem = "lobolune.secretKey";
+
+    public static bool UsesSecretKey(HttpContext context) => context.Items[UsesSecretKeyItem] is true;
 
     private static bool IsOriginAllowed(HttpRequest request, TenantConfig config)
     {

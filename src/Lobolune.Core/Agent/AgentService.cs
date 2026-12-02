@@ -28,7 +28,8 @@ public sealed class AgentService(
         Guid conversationId,
         string userMessage,
         string? endUserToken,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? externalMessageId = null)
     {
         var tenant = tenantContext.RequiredTenant;
         var conversation = await conversations.GetAsync(conversationId, cancellationToken)
@@ -37,8 +38,8 @@ public sealed class AgentService(
         // 1. Si ya está con un humano, el agente no responde: solo guarda el mensaje.
         if (conversation.Status == ConversationStatus.Escalated)
         {
-            await conversations.AddMessageAsync(conversation, MessageRoles.User, userMessage, cancellationToken);
-            return new AgentReply(tenant.Config.Escalation.PendingHumanMessage, Escalated: true, Sources: []);
+            await conversations.AddMessageAsync(conversation, MessageRoles.User, userMessage, cancellationToken, externalMessageId: externalMessageId);
+            return new AgentReply(tenant.Config.Escalation.PendingHumanMessage, Escalated: true, Sources: [], WaitingForHuman: true);
         }
 
         if (conversation.Status == ConversationStatus.Closed)
@@ -48,7 +49,7 @@ public sealed class AgentService(
 
         // 2. Contexto: historial previo + conocimiento relevante del tenant.
         var history = await conversations.GetRecentMessagesAsync(conversationId, HistoryLimit, cancellationToken);
-        await conversations.AddMessageAsync(conversation, MessageRoles.User, userMessage, cancellationToken);
+        await conversations.AddMessageAsync(conversation, MessageRoles.User, userMessage, cancellationToken, externalMessageId: externalMessageId);
 
         var snippets = await knowledge.SearchAsync(userMessage, tenant.Config.KnowledgeResults, cancellationToken);
 
@@ -69,10 +70,13 @@ public sealed class AgentService(
         // 4. Prompt.
         var messages = new List<ChatMessage>
         {
-            new(ChatRole.System, PromptBuilder.BuildSystemPrompt(tenant, snippets, timeProvider.GetUtcNow())),
+            // Un solo mensaje de sistema: algunos proveedores compatibles no aceptan varios.
+            new(ChatRole.System,
+                PromptBuilder.BuildSystemPrompt(tenant, snippets, timeProvider.GetUtcNow())
+                + PromptBuilder.BuildChannelContext(conversation)),
         };
         messages.AddRange(history.Select(m =>
-            new ChatMessage(m.Role == MessageRoles.Assistant ? ChatRole.Assistant : ChatRole.User, m.Content)));
+            new ChatMessage(m.Role is MessageRoles.Assistant or MessageRoles.Human ? ChatRole.Assistant : ChatRole.User, m.Content)));
         messages.Add(new ChatMessage(ChatRole.User, userMessage));
 
         var llm = tenant.Config.Llm;

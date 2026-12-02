@@ -7,6 +7,9 @@ public static class RateLimitPolicies
 {
     public const string PerApiKey = "per-api-key";
 
+    /// <summary>Pedir enlaces de acceso: pocos por minuto por IP, para no usar Lobolune para enviar spam.</summary>
+    public const string Auth = "auth";
+
     /// <summary>
     /// Límite por API key + IP. La clave pública es visible en el widget, así que esto
     /// es lo que evita que alguien la use para generar costo de IA sin control.
@@ -29,6 +32,10 @@ public static class RateLimitPolicies
                     QueueLimit = 0,
                 });
             });
+            options.AddPolicy(Auth, context =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    $"{context.Request.Path}|{context.Connection.RemoteIpAddress}",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
     }
 }

@@ -12,7 +12,7 @@ namespace Lobolune.Infrastructure.Escalation;
 /// </summary>
 public sealed class WebhookEscalationNotifier(
     IHttpClientFactory httpClientFactory,
-    ILogger<WebhookEscalationNotifier> logger) : IEscalationNotifier
+    ILogger<WebhookEscalationNotifier> logger)
 {
     public const string ClientName = "escalation";
 
@@ -43,6 +43,7 @@ public sealed class WebhookEscalationNotifier(
                 tenant = tenant.Slug,
                 conversationId = conversation.Id,
                 externalUserId = conversation.ExternalUserId,
+                contactName = conversation.ContactName,
                 channel = conversation.Channel,
                 reason,
                 lastUserMessage,
