@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Lobolune.Api/Lobolune.Api.csproj" />
+    <Project Path="src/Lobolune.Core/Lobolune.Core.csproj" />
+    <Project Path="src/Lobolune.Infrastructure/Lobolune.Infrastructure.csproj" />
+  </Folder>
+</Solution>

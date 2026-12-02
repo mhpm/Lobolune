@@ -1,20 +1,20 @@
 services:
   postgres:
     image: pgvector/pgvector:pg17
-    container_name: supportagent-postgres
+    container_name: lobolune-postgres
     environment:
-      POSTGRES_DB: supportagent
+      POSTGRES_DB: lobolune
       POSTGRES_USER: agent
       POSTGRES_PASSWORD: agent
     ports:
       - "5433:5432"
     volumes:
-      - supportagent-data:/var/lib/postgresql/data
+      - lobolune-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agent -d supportagent"]
+      test: ["CMD-SHELL", "pg_isready -U agent -d lobolune"]
       interval: 5s
       timeout: 3s
       retries: 10
 
 volumes:
-  supportagent-data:
+  lobolune-data:

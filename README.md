@@ -1,6 +1,8 @@
-# Support Agent
+# Lobolune
 
-Agente de soporte y atención al cliente 24/7, **multi-tenant** e **independiente del proyecto**. Cada empresa, ERP o software (tenant) tiene su propia configuración, base de conocimiento y herramientas. Los proyectos se integran con un widget o por API REST.
+> El lobo bajo la luna: el que vigila de noche para que tu equipo pueda descansar.
+
+**Lobolune** es un agente de soporte y atención al cliente 24/7, **multi-tenant** e **independiente del proyecto**. Cada empresa, ERP o software (tenant) tiene su propia configuración, base de conocimiento y herramientas. Los proyectos se integran con un widget o por API REST.
 
 - **.NET 10** (ASP.NET Core, Minimal APIs)
 - **Microsoft.Extensions.AI** (`IChatClient`, `IEmbeddingGenerator`): el proveedor de IA se elige por configuración y por tenant
@@ -10,19 +12,19 @@ Agente de soporte y atención al cliente 24/7, **multi-tenant** e **independient
 
 ```
 src/
-├── SupportAgent.Core/            # Dominio y lógica, sin dependencias de infraestructura
+├── Lobolune.Core/            # Dominio y lógica, sin dependencias de infraestructura
 │   ├── Domain/                   # Tenant, TenantConfig, Conversation, KnowledgeDocument, validador
 │   ├── Abstractions/             # Interfaces (ITenantContext, IKnowledgeBase, IToolFactory...)
 │   ├── Agent/                    # AgentService (orquestador) y PromptBuilder
 │   └── Knowledge/                # TextChunker
-├── SupportAgent.Infrastructure/  # Implementaciones
+├── Lobolune.Infrastructure/  # Implementaciones
 │   ├── Persistence/              # AppDbContext (filtros por tenant), ConversationStore
 │   ├── Knowledge/                # RAG con pgvector
 │   ├── AI/                       # AiClientFactory: único lugar que conoce al proveedor
 │   ├── Tools/                    # Tools HTTP configurables por tenant
 │   ├── Escalation/               # Handoff a humano por webhook
 │   └── Tenancy/                  # TenantContext, generación y hash de API keys
-└── SupportAgent.Api/             # Host HTTP
+└── Lobolune.Api/             # Host HTTP
     ├── Tenancy/                  # Middleware que resuelve el tenant por X-Api-Key
     ├── Endpoints/                # /v1 (pública) y /admin (plataforma)
     ├── Development/              # Esquema, tenant demo, ERP simulado (solo Development)
@@ -47,11 +49,11 @@ docker compose up -d
 ```
 
 ```bash
-dotnet user-secrets set "AI:Providers:gemini:ApiKey" "TU_API_KEY" --project src/SupportAgent.Api
+dotnet user-secrets set "AI:Providers:gemini:ApiKey" "TU_API_KEY" --project src/Lobolune.Api
 ```
 
 ```bash
-dotnet run --project src/SupportAgent.Api
+dotnet run --project src/Lobolune.Api
 ```
 
 Abre http://localhost:5080/demo.html y prueba el chat. En Development se crea el tenant **demo**:
@@ -85,8 +87,8 @@ Cualquier proveedor **compatible con la API de OpenAI** funciona sin tocar códi
 
 Por defecto usa **Gemini** (Google AI Studio tiene un nivel gratuito con límites por minuto y por día). Cada tenant puede usar otro proveedor o modelo en su config (`llm.provider`, `llm.model`). Si esos campos quedan vacíos, se usan los valores por defecto.
 
-- **Modelo de respaldo:** si el modelo principal falla (sobrecarga 503, cuota, timeout), cada llamada se repite con `FallbackChatModel` ([FallbackChatClient.cs](src/SupportAgent.Infrastructure/AI/FallbackChatClient.cs)). Solo aplica a los tenants que usan el modelo por defecto.
-- **Firmas de Gemini:** Gemini 3 exige recibir de vuelta la `thought_signature` de cada tool call, y Microsoft.Extensions.AI la descarta. [ToolCallExtraContentPolicy.cs](src/SupportAgent.Infrastructure/AI/ToolCallExtraContentPolicy.cs) la guarda y la reinyecta en el pipeline HTTP. Con otros proveedores no hace nada. No cubre respuestas en streaming; hay que extenderla cuando se agregue streaming.
+- **Modelo de respaldo:** si el modelo principal falla (sobrecarga 503, cuota, timeout), cada llamada se repite con `FallbackChatModel` ([FallbackChatClient.cs](src/Lobolune.Infrastructure/AI/FallbackChatClient.cs)). Solo aplica a los tenants que usan el modelo por defecto.
+- **Firmas de Gemini:** Gemini 3 exige recibir de vuelta la `thought_signature` de cada tool call, y Microsoft.Extensions.AI la descarta. [ToolCallExtraContentPolicy.cs](src/Lobolune.Infrastructure/AI/ToolCallExtraContentPolicy.cs) la guarda y la reinyecta en el pipeline HTTP. Con otros proveedores no hace nada. No cubre respuestas en streaming; hay que extenderla cuando se agregue streaming.
 - En pruebas del nivel gratuito, `gemini-flash-latest` respondía 503 con frecuencia y `gemini-flash-lite-latest` respondía en 1 a 3 segundos.
 
 Para ver los ids exactos de modelos que ofrece un proveedor con tu clave:
@@ -150,11 +152,11 @@ Opción con UI propia: un Route Handler que usa la clave secreta en el servidor,
 // app/api/support/route.ts
 export async function POST(req: Request) {
   const { conversationId, message } = await req.json();
-  const res = await fetch(`${process.env.SUPPORT_AGENT_URL}/v1/conversations/${conversationId}/messages`, {
+  const res = await fetch(`${process.env.LOBOLUNE_URL}/v1/conversations/${conversationId}/messages`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Api-Key": process.env.SUPPORT_AGENT_SECRET_KEY!,
+      "X-Api-Key": process.env.LOBOLUNE_SECRET_KEY!,
     },
     body: JSON.stringify({ message }),
   });

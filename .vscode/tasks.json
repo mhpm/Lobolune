@@ -7,7 +7,7 @@
             "type": "process",
             "args": [
                 "build",
-                "${workspaceFolder}/src/SupportAgent.Api/SupportAgent.Api.csproj",
+                "${workspaceFolder}/src/Lobolune.Api/Lobolune.Api.csproj",
                 "/property:GenerateFullPaths=true",
                 "/consoleloggerparameters:NoSummary;ForceNoAlign"
             ],
@@ -19,7 +19,7 @@
             "type": "process",
             "args": [
                 "publish",
-                "${workspaceFolder}/src/SupportAgent.Api/SupportAgent.Api.csproj",
+                "${workspaceFolder}/src/Lobolune.Api/Lobolune.Api.csproj",
                 "/property:GenerateFullPaths=true",
                 "/consoleloggerparameters:NoSummary;ForceNoAlign"
             ],
@@ -33,7 +33,7 @@
                 "watch",
                 "run",
                 "--project",
-                "${workspaceFolder}/src/SupportAgent.Api/SupportAgent.Api.csproj"
+                "${workspaceFolder}/src/Lobolune.Api/Lobolune.Api.csproj"
             ],
             "problemMatcher": "$msCompile"
         }
