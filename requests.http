@@ -1,0 +1,77 @@
+### Pruebas manuales de la API (VS Code REST Client, Rider o Visual Studio)
+@base = http://localhost:5080
+@admin = dev-admin-key
+@sk = sk_demo_local
+
+### ---------- API pública (como la usaría el backend del ERP o de MultiplyNet) ----------
+
+# @name conversation
+POST {{base}}/v1/conversations
+X-Api-Key: {{sk}}
+Content-Type: application/json
+
+{ "externalUserId": "usuario-123", "channel": "api" }
+
+###
+@conversationId = {{conversation.response.body.conversationId}}
+
+POST {{base}}/v1/conversations/{{conversationId}}/messages
+X-Api-Key: {{sk}}
+Content-Type: application/json
+
+{ "message": "Hola, ¿dónde está mi pedido 4512?" }
+
+###
+POST {{base}}/v1/conversations/{{conversationId}}/messages
+X-Api-Key: {{sk}}
+Content-Type: application/json
+
+{ "message": "¿Cómo restablezco mi contraseña?" }
+
+###
+GET {{base}}/v1/conversations/{{conversationId}}/messages
+X-Api-Key: {{sk}}
+
+### ---------- Administración ----------
+
+# @name tenants
+GET {{base}}/admin/tenants
+X-Admin-Key: {{admin}}
+
+###
+@tenantId = {{tenants.response.body.$[0].id}}
+
+# Cargar conocimiento al tenant
+POST {{base}}/admin/tenants/{{tenantId}}/knowledge
+X-Admin-Key: {{admin}}
+Content-Type: application/json
+
+{
+  "title": "Política de devoluciones",
+  "content": "Los productos se pueden devolver dentro de los 15 días posteriores a la entrega, en su empaque original. El reembolso se procesa en 5 a 7 días hábiles al mismo medio de pago.",
+  "source": "politicas.pdf"
+}
+
+###
+GET {{base}}/admin/tenants/{{tenantId}}/knowledge
+X-Admin-Key: {{admin}}
+
+###
+GET {{base}}/admin/tenants/{{tenantId}}/conversations?status=Escalated
+X-Admin-Key: {{admin}}
+
+### Crear un tenant nuevo (devuelve sus claves; la secreta se muestra una sola vez)
+POST {{base}}/admin/tenants
+X-Admin-Key: {{admin}}
+Content-Type: application/json
+
+{
+  "slug": "multiplynet",
+  "name": "MultiplyNet",
+  "config": {
+    "persona": { "assistantName": "Asistente MultiplyNet", "tone": "cercano y claro", "language": "es" },
+    "allowedOrigins": ["http://localhost:3000"],
+    "widget": { "title": "Ayuda MultiplyNet", "welcomeMessage": "¡Hola! ¿En qué te ayudo?", "primaryColor": "#7c3aed" },
+    "llm": { "provider": "openai", "model": "" }
+  }
+}
