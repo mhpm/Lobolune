@@ -196,7 +196,9 @@ export function WhatsAppSection({ tenant, onChanged }: { tenant: Tenant; onChang
               <KeyBox value={connection.verifyToken ?? ''} />
             </Step>
             <Step n={3}>
-              Verifica y guarda. Luego suscríbete al campo <code>messages</code>.
+              <span>
+                Verifica y guarda. Luego, en los campos del webhook, suscríbete a <code>messages</code>.
+              </span>
             </Step>
             <Step n={4}>Escribe al número desde tu WhatsApp para probar.</Step>
           </ol>
