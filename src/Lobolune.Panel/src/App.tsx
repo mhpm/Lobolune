@@ -5,12 +5,14 @@ import {
   LogOutIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
+  MoreHorizontalIcon,
   PaletteIcon,
   PauseIcon,
   PlayIcon,
   PlugIcon,
   PlusIcon,
   SlidersHorizontalIcon,
+  Trash2Icon,
   UsersIcon,
   ZapIcon,
 } from 'lucide-react'
@@ -18,6 +20,7 @@ import { toast } from 'sonner'
 import { api, setAdminKey, type Me, type Tenant } from '@/api'
 import { ErrorNotice } from '@/components/common'
 import { ConfirmProvider, useConfirm } from '@/components/confirm'
+import { DeleteTenantDialog } from '@/components/DeleteTenantDialog'
 import { Logo, Moon } from '@/components/Moon'
 import { TestChat } from '@/components/TestChat'
 import { Badge } from '@/components/ui/badge'
@@ -246,6 +249,10 @@ function Panel() {
               tab={route.tab}
               conversationId={route.conversationId}
               onChanged={refresh}
+              onDeleted={() => {
+                go('/')
+                refresh()
+              }}
               onSaved={(saved) => {
                 setTenants((list) => list?.map((t) => (t.id === saved.id ? { ...saved, channels: t.channels } : t)) ?? null)
                 toast.success('Cambios guardados')
@@ -378,6 +385,7 @@ function TenantView({
   tab: requestedTab,
   conversationId,
   onChanged,
+  onDeleted,
   onSaved,
 }: {
   tenant: Tenant
@@ -385,6 +393,7 @@ function TenantView({
   tab: TabId | null
   conversationId: string | null
   onChanged: () => void
+  onDeleted: () => void
   onSaved: (tenant: Tenant) => void
 }) {
   const confirm = useConfirm()
@@ -396,6 +405,7 @@ function TenantView({
 
   const draft = useConfigDraft(tenant, onSaved)
   const [testing, setTesting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [statusError, setStatusError] = useState<unknown>(null)
   const steps = readiness(tenant)
   const done = steps.filter((s) => s.done).length
@@ -465,6 +475,20 @@ function TenantView({
               {tenant.isActive ? 'Pausar' : 'Activar'}
             </Button>
           )}
+          {me.isPlatformAdmin && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" aria-label="Más opciones">
+                  <MoreHorizontalIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(true)}>
+                  <Trash2Icon /> Eliminar empresa
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {isAdmin && (
             <Button onClick={() => setTesting(true)}>
               <MessageCircleIcon /> Probar el asistente
@@ -473,6 +497,9 @@ function TenantView({
         </div>
       </header>
       <ErrorNotice error={statusError} />
+      {me.isPlatformAdmin && (
+        <DeleteTenantDialog tenant={tenant} open={deleting} onOpenChange={setDeleting} onDeleted={onDeleted} />
+      )}
 
       {isAdmin && done < steps.length && (
         <section aria-label="Configuración pendiente" className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:gap-5">

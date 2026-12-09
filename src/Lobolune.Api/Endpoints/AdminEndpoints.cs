@@ -189,6 +189,14 @@ public static partial class AdminEndpoints
             return Results.Ok(ToResponse(tenant, principal));
         }).RequirePlatformAdmin();
 
+        // Borra la empresa y todo lo suyo (conversaciones, conocimiento, canales, equipo) en cascada.
+        // Los usuarios se conservan: pueden pertenecer a otras empresas.
+        scoped.MapDelete("", async (Guid tenantId, AppDbContext db, CancellationToken ct) =>
+        {
+            await db.Tenants.Where(t => t.Id == tenantId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        }).RequirePlatformAdmin();
+
         scoped.MapPut("/config", async (Guid tenantId, TenantConfig config, AppDbContext db, AdminPrincipal principal, CancellationToken ct) =>
         {
             var errors = TenantConfigValidator.Validate(config);

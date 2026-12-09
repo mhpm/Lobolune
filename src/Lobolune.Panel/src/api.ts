@@ -230,6 +230,7 @@ export const api = {
       method: 'POST',
       body: json({ slug, name, config, adminEmail: admin?.email || null, adminName: admin?.name || null }),
     }),
+  deleteTenant: (id: string) => request<void>(t(id), { method: 'DELETE' }),
   updateTenant: (id: string, name: string, isActive: boolean) =>
     request<Tenant>(t(id), { method: 'PUT', body: json({ name, isActive }) }),
   saveConfig: (id: string, config: TenantConfig) =>
