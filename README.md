@@ -269,10 +269,72 @@ dotnet tool restore
 dotnet ef migrations add NombreDelCambio --project src/Lobolune.Infrastructure --startup-project src/Lobolune.Infrastructure --output-dir Persistence/Migrations
 ```
 
+## Desplegar a producción
+
+Lobolune se despliega como **un solo contenedor** (panel + API) más una base **PostgreSQL con pgvector**. El [Dockerfile](Dockerfile) compila el panel con Node, publica la API y deja una imagen solo con el runtime de ASP.NET. Sirve en cualquier hosting de contenedores: Railway, Render, Fly.io, Google Cloud Run, Azure Container Apps o un servidor propio.
+
+No sirve en plataformas serverless (Vercel, Netlify Functions): la API tiene un worker en segundo plano para WhatsApp y las respuestas con acciones pueden tardar más que el límite de una función.
+
+### 1. Base de datos
+
+Cualquier PostgreSQL 15+ con la extensión `vector`: Neon, Supabase, Azure Database for PostgreSQL o Railway (plantilla con pgvector). Créala en la misma región que el contenedor: cada mensaje hace varias consultas.
+
+No hay que crear tablas: las migraciones se aplican al arrancar. Si el usuario de la base no puede crear extensiones, ejecuta una vez `CREATE EXTENSION IF NOT EXISTS vector;`.
+
+### 2. Contenedor
+
+En el hosting, crea un servicio desde este repositorio con el `Dockerfile` de la raíz. La imagen:
+
+- Escucha en `$PORT` si el hosting lo define, o en `8080`.
+- Arranca en `Production`, sin datos de demo ni las rutas `/dev/*`.
+- Toma la IP real y el https de los headers `X-Forwarded-*` del proxy del hosting (`ASPNETCORE_FORWARDEDHEADERS_ENABLED`). Sin esto, los límites por IP tratarían a todos los usuarios como uno solo y la cookie de sesión no saldría con `Secure`.
+- Responde `GET /health` para el chequeo de salud.
+
+Para probar la imagen en tu máquina:
+
+```bash
+docker build -t lobolune .
+```
+
+```bash
+docker run --rm -p 8080:8080 --env-file prod.env lobolune
+```
+
+(`prod.env` con las variables de abajo; está en `.gitignore` y en `.dockerignore`.)
+
+### 3. Variables de entorno
+
+Van en el panel del hosting, nunca en el repositorio. En variables de entorno, el `:` de las claves se escribe `__`.
+
+| Variable | Valor |
+|---|---|
+| `ConnectionStrings__Default` | `Host=…;Port=5432;Database=…;Username=…;Password=…;SSL Mode=Require` |
+| `AI__Providers__gemini__ApiKey` | Clave de Google AI Studio (plan de pago para datos reales) |
+| `App__PublicBaseUrl` | URL pública, ej. `https://soporte.tudominio.com` |
+| `Admin__OwnerEmails` | Tu correo de dueño de la plataforma |
+| `Admin__ApiKey` | Clave de respaldo, larga y aleatoria |
+| `Email__Provider` | `smtp` |
+| `Email__From` | `Lobolune <soporte@tudominio.com>` |
+| `Email__SmtpHost`, `Email__SmtpPort`, `Email__SmtpUser`, `Email__SmtpPassword` | Datos SMTP del proveedor de correo |
+
+### 4. Después del primer arranque
+
+1. Abre `https://tu-url/health`: debe responder `{"status":"ok"}`.
+2. Entra a `/panel/` con tu correo (o con `Admin:ApiKey` si el correo aún no sale).
+3. Crea una empresa, sube un documento y usa **Probar el asistente**.
+4. En **Canales**, agrega el dominio del sitio donde irá el widget y prueba el chat ahí.
+5. Si usas WhatsApp, apunta el webhook de Meta a `https://tu-url/channels/whatsapp/webhook`.
+
+Hasta que se cifren los secretos y la cola de WhatsApp sea durable (ver [Pendiente antes de producción](#pendiente-antes-de-producción)), úsalo para pruebas y clientes piloto.
+
 ## Configuración para producción
+
+Todas las claves, por si configuras con `appsettings` o un gestor de secretos en lugar de variables de entorno:
 
 | Clave | Para qué |
 |---|---|
+| `ConnectionStrings:Default` | Conexión a PostgreSQL con pgvector |
+| `AI:Providers:gemini:ApiKey` | Clave del proveedor de IA por defecto |
 | `App:PublicBaseUrl` | URL pública de Lobolune, ej. `https://soporte.tudominio.com`. Se usa en los enlaces de los correos y en la URL del webhook de WhatsApp |
 | `Email:Provider` | `smtp` en producción (`log` solo escribe los correos en la consola) |
 | `Email:From` | Remitente, ej. `Lobolune <soporte@tudominio.com>` |

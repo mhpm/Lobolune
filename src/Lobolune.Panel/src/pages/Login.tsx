@@ -1,6 +1,25 @@
-import { useEffect, useState } from 'react'
-import { api, ApiError, setAdminKey } from '../api'
-import { Moon } from '../components/Moon'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ArrowLeftIcon, KeyRoundIcon, Loader2Icon, MailCheckIcon, MailIcon } from 'lucide-react'
+import { api, ApiError, setAdminKey } from '@/api'
+import { Notice } from '@/components/common'
+import { Logo } from '@/components/Moon'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+
+function AuthLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-svh flex-col items-center justify-center bg-background px-4 py-12">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex items-center justify-center gap-2.5">
+          <Logo size={32} />
+          <span className="text-lg font-semibold tracking-tight">Lobolune</span>
+        </div>
+        <div className="rounded-2xl border bg-card p-6 shadow-sm sm:p-8">{children}</div>
+      </div>
+    </div>
+  )
+}
 
 export function Login({ onSuccess }: { onSuccess: () => void }) {
   const [mode, setMode] = useState<'email' | 'key'>('email')
@@ -39,85 +58,90 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
     }
   }
 
-  return (
-    <div className="center-page">
-      <div className="login-card">
-        <h1>
-          <Moon fraction={0.62} size={40} className="moon-rise" title="Lobolune" />
-          Lobolune
-        </h1>
+  const switchMode = () => {
+    setMode(mode === 'email' ? 'key' : 'email')
+    setError(null)
+  }
 
-        {mode === 'email' && !sent && (
-          <form onSubmit={requestLink} className="login-form">
-            <p>Escribe tu correo y te enviamos un enlace para entrar. No necesitas contraseña.</p>
-            <div className="field">
-              <label htmlFor="login-email">Correo</label>
-              <input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-            </div>
-            {error && (
-              <div className="notice error" role="alert">
-                {error}
-              </div>
-            )}
-            <button className="button primary" disabled={busy || !email.includes('@')}>
-              Enviarme el enlace
-            </button>
-          </form>
+  if (mode === 'email' && sent) {
+    return (
+      <AuthLayout>
+        <div className="flex flex-col items-center text-center">
+          <div className="mb-4 flex size-11 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <MailCheckIcon className="size-5" />
+          </div>
+          <h1 className="text-lg font-semibold tracking-tight">Revisa tu correo</h1>
+          <p className="mt-1.5 text-sm text-pretty text-muted-foreground">
+            Enviamos un enlace a <span className="font-medium text-foreground">{email}</span>. {sent.message}
+          </p>
+        </div>
+        {sent.devLink && (
+          <Notice className="mt-5">
+            Modo desarrollo: no se envían correos.{' '}
+            <a className="font-medium" href={sent.devLink.slice(sent.devLink.indexOf('#'))}>
+              Abrir el enlace
+            </a>
+          </Notice>
         )}
+        <Button variant="ghost" className="mt-5 w-full" onClick={() => setSent(null)}>
+          <ArrowLeftIcon /> Usar otro correo
+        </Button>
+      </AuthLayout>
+    )
+  }
 
-        {mode === 'email' && sent && (
-          <div className="login-form">
-            <p>
-              Revisa tu bandeja de entrada en <strong>{email}</strong>. {sent.message}
-            </p>
-            {sent.devLink && (
-              <div className="notice moonlit">
-                Modo desarrollo: no se envían correos.{' '}
-                <a href={sent.devLink.slice(sent.devLink.indexOf('#'))}>Abrir el enlace</a>
-              </div>
-            )}
-            <button className="link-button" onClick={() => setSent(null)}>
-              Usar otro correo
-            </button>
+  return (
+    <AuthLayout>
+      <h1 className="text-lg font-semibold tracking-tight">{mode === 'email' ? 'Entra al panel' : 'Clave de administración'}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">
+        {mode === 'email'
+          ? 'Te enviamos un enlace a tu correo. Sin contraseñas.'
+          : 'Para el administrador de Lobolune: la clave definida en Admin:ApiKey.'}
+      </p>
+
+      <form onSubmit={mode === 'email' ? requestLink : enterWithKey} className="mt-6 flex flex-col gap-4">
+        {mode === 'email' ? (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="login-email">Correo</Label>
+            <Input
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              placeholder="tu@empresa.com"
+              className="h-9"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="admin-key">Clave</Label>
+            <Input
+              id="admin-key"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              className="h-9"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
           </div>
         )}
+        {error && <Notice tone="error">{error}</Notice>}
+        <Button size="lg" className="w-full" disabled={busy || (mode === 'email' ? !email.includes('@') : !key.trim())}>
+          {busy && <Loader2Icon className="animate-spin" />}
+          {mode === 'email' ? 'Enviarme el enlace' : 'Entrar'}
+        </Button>
+      </form>
 
-        {mode === 'key' && (
-          <form onSubmit={enterWithKey} className="login-form">
-            <p>Para el administrador de Lobolune: entra con la clave definida en Admin:ApiKey.</p>
-            <div className="field">
-              <label htmlFor="admin-key">Clave de administración</label>
-              <input id="admin-key" type="password" autoComplete="current-password" autoFocus value={key} onChange={(e) => setKey(e.target.value)} />
-            </div>
-            {error && (
-              <div className="notice error" role="alert">
-                {error}
-              </div>
-            )}
-            <button className="button primary" disabled={busy || !key.trim()}>
-              Entrar
-            </button>
-          </form>
-        )}
-
-        <button
-          className="link-button login-switch"
-          onClick={() => {
-            setMode(mode === 'email' ? 'key' : 'email')
-            setError(null)
-          }}
-        >
+      <div className="mt-6 border-t pt-4">
+        <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={switchMode}>
+          {mode === 'email' ? <KeyRoundIcon /> : <MailIcon />}
           {mode === 'email' ? 'Entrar con la clave de administración' : 'Entrar con mi correo'}
-        </button>
+        </Button>
       </div>
-    </div>
+    </AuthLayout>
   )
 }
 
@@ -143,25 +167,20 @@ export function Access({ token, onSuccess }: { token: string; onSuccess: () => v
   }, [token, onSuccess])
 
   return (
-    <div className="center-page">
-      <div className="login-card">
-        <h1>
-          <Moon fraction={0.62} size={40} className="moon-rise" title="Lobolune" />
-          Lobolune
-        </h1>
-        {error ? (
-          <>
-            <div className="notice error" role="alert">
-              {error}
-            </div>
-            <a className="button primary" href="#/">
-              Pedir un enlace nuevo
-            </a>
-          </>
-        ) : (
-          <p>Entrando…</p>
-        )}
-      </div>
-    </div>
+    <AuthLayout>
+      {error ? (
+        <div className="flex flex-col gap-4">
+          <h1 className="text-lg font-semibold tracking-tight">El enlace no funcionó</h1>
+          <Notice tone="error">{error}</Notice>
+          <Button asChild size="lg" className="w-full">
+            <a href="#/">Pedir un enlace nuevo</a>
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" /> Entrando…
+        </div>
+      )}
+    </AuthLayout>
   )
 }

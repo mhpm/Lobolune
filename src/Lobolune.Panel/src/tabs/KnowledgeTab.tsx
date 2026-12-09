@@ -1,6 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type KnowledgeDocument, type KnowledgeDocumentDetail, type Tenant } from '../api'
-import { Drawer, ErrorNotice, Field, Section, formatDate } from '../components/ui'
+import { useCallback, useEffect, useState } from 'react'
+import { CheckCircle2Icon, CircleAlertIcon, EyeIcon, FileTextIcon, Loader2Icon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { api, type KnowledgeDocument, type KnowledgeDocumentDetail, type Tenant } from '@/api'
+import { EmptyState, ErrorNotice, Field, Loading, Section, formatDate } from '@/components/common'
+import { useConfirm } from '@/components/confirm'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 
 const ACCEPT = '.pdf,.docx,.txt,.md,.csv,.html,.htm'
 
@@ -11,6 +19,7 @@ interface Upload {
 }
 
 export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
+  const confirm = useConfirm()
   const [documents, setDocuments] = useState<KnowledgeDocument[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [uploads, setUploads] = useState<Upload[]>([])
@@ -19,7 +28,6 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
   const [savingText, setSavingText] = useState(false)
-  const fileInput = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
     try {
@@ -42,9 +50,7 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
     for (const file of list) {
       try {
         const doc = await api.uploadFile(tenant.id, file)
-        setUploads((u) =>
-          u.map((x) => (x.name === file.name ? { ...x, state: 'done', message: `${doc.chunkCount} fragmentos` } : x)),
-        )
+        setUploads((u) => u.map((x) => (x.name === file.name ? { ...x, state: 'done', message: `${doc.chunkCount} fragmentos` } : x)))
       } catch (e) {
         const message = e instanceof Error ? e.message : 'Error'
         setUploads((u) => u.map((x) => (x.name === file.name ? { ...x, state: 'error', message } : x)))
@@ -72,7 +78,13 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
   }
 
   async function remove(doc: KnowledgeDocument) {
-    if (!window.confirm(`¿Borrar "${doc.title}"? El asistente dejará de usar esta información.`)) return
+    const ok = await confirm({
+      title: `¿Borrar "${doc.title}"?`,
+      description: 'El asistente dejará de usar esta información. Para recuperarla tendrás que subir el archivo otra vez.',
+      confirmLabel: 'Borrar',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await api.deleteDocument(tenant.id, doc.id)
       await load()
@@ -91,13 +103,9 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
   }
 
   return (
-    <div>
-      <Section
-        title="Subir archivos"
-        description="Manuales, preguntas frecuentes, políticas, catálogos. El asistente responde solo con lo que esté aquí."
-      >
+    <>
+      <Section title="Subir archivos" description="Manuales, preguntas frecuentes, políticas, catálogos. El asistente responde solo con lo que esté aquí.">
         <label
-          className="dropzone"
           data-over={over}
           onDragOver={(e) => {
             e.preventDefault()
@@ -109,15 +117,18 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
             setOver(false)
             if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files)
           }}
+          className="flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed border-input px-6 py-10 text-center transition-colors hover:border-primary/40 hover:bg-accent/40 data-[over=true]:border-primary data-[over=true]:bg-accent/60 has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
         >
-          <strong>Arrastra archivos aquí o haz clic para elegirlos</strong>
-          <span className="hint">PDF, Word (.docx), texto, Markdown, CSV o HTML · hasta 10 MB cada uno</span>
+          <div className="mb-1 flex size-10 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <UploadIcon className="size-5" />
+          </div>
+          <span className="text-sm font-medium">Arrastra archivos aquí o haz clic para elegirlos</span>
+          <span className="text-xs text-muted-foreground">PDF, Word, texto, Markdown, CSV o HTML, hasta 10 MB cada uno</span>
           <input
-            ref={fileInput}
             type="file"
             accept={ACCEPT}
             multiple
-            hidden
+            className="sr-only"
             onChange={(e) => {
               if (e.target.files?.length) uploadFiles(e.target.files)
               e.target.value = ''
@@ -125,85 +136,101 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
           />
         </label>
         {uploads.length > 0 && (
-          <div className="progress-list" aria-live="polite">
+          <ul className="flex flex-col divide-y rounded-lg border" aria-live="polite">
             {uploads.map((u) => (
-              <div key={u.name} className={`notice ${u.state === 'error' ? 'error' : u.state === 'done' ? 'success' : ''}`}>
-                <strong>{u.name}</strong>
-                {': '}
-                {u.state === 'uploading' ? 'leyendo y procesando…' : u.state === 'done' ? `listo, ${u.message}` : u.message}
-              </div>
+              <li key={u.name} className="flex items-center gap-3 px-3 py-2 text-sm">
+                {u.state === 'uploading' && <Loader2Icon className="size-4 shrink-0 animate-spin text-muted-foreground" />}
+                {u.state === 'done' && <CheckCircle2Icon className="size-4 shrink-0 text-emerald-600" />}
+                {u.state === 'error' && <CircleAlertIcon className="size-4 shrink-0 text-destructive" />}
+                <span className="min-w-0 flex-1 truncate font-medium">{u.name}</span>
+                <span className={cn('shrink-0 text-xs', u.state === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
+                  {u.state === 'uploading' ? 'Procesando…' : u.state === 'done' ? `Listo, ${u.message}` : u.message}
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
+        )}
+      </Section>
+
+      <Section
+        title="Lo que sabe el asistente"
+        description="Cada documento se divide en fragmentos; el asistente busca los más relevantes para cada pregunta."
+      >
+        <ErrorNotice error={error} />
+        {documents === null ? (
+          <Loading />
+        ) : documents.length === 0 ? (
+          <EmptyState icon={FileTextIcon} title="Todavía no hay documentos">
+            Sin documentos, el asistente responderá que no tiene esa información y ofrecerá pasar con una persona.
+          </EmptyState>
+        ) : (
+          <ul className="-mx-5 divide-y border-y">
+            {documents.map((doc) => (
+              <li key={doc.id} className="group flex items-center gap-3 px-5 py-3">
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                  <FileTextIcon className="size-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{doc.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {doc.chunkCount} {doc.chunkCount === 1 ? 'fragmento' : 'fragmentos'}
+                    {doc.source && doc.source !== doc.title ? `, de ${doc.source}` : ''}, {formatDate(doc.createdAt)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <Button variant="ghost" size="sm" onClick={() => view(doc)}>
+                    <EyeIcon /> <span className="max-sm:sr-only">Ver contenido</span>
+                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={() => remove(doc)} aria-label={`Borrar ${doc.title}`}>
+                        <Trash2Icon />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Borrar</TooltipContent>
+                  </Tooltip>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </Section>
 
       <Section title="Pegar texto" description="Para respuestas cortas que no están en ningún documento.">
-        <form onSubmit={addText} className="section-body">
+        <form onSubmit={addText} className="flex flex-col gap-5">
           <Field label="Título">
-            {(id) => (
-              <input id={id} type="text" value={title} required onChange={(e) => setTitle(e.target.value)} placeholder="Ej: Horarios de atención" />
-            )}
+            {(id) => <Input id={id} value={title} required onChange={(e) => setTitle(e.target.value)} placeholder="Ej: Horarios de atención" />}
           </Field>
           <Field label="Contenido">
-            {(id) => (
-              <textarea id={id} rows={6} value={text} required onChange={(e) => setText(e.target.value)} />
-            )}
+            {(id) => <Textarea id={id} rows={6} className="min-h-32" value={text} required onChange={(e) => setText(e.target.value)} />}
           </Field>
-          <div>
-            <button className="button primary" disabled={savingText || !title.trim() || !text.trim()}>
-              {savingText ? 'Agregando…' : 'Agregar al conocimiento'}
-            </button>
+          <div className="flex justify-end">
+            <Button disabled={savingText || !title.trim() || !text.trim()}>
+              {savingText && <Loader2Icon className="animate-spin" />}
+              Agregar al conocimiento
+            </Button>
           </div>
         </form>
       </Section>
 
-      <Section title="Lo que sabe el asistente" description="Cada documento se divide en fragmentos; el asistente busca los más relevantes para cada pregunta.">
-        <ErrorNotice error={error} />
-        {documents === null ? (
-          <p className="hint">Cargando…</p>
-        ) : documents.length === 0 ? (
-          <div className="empty">
-            <strong>Todavía no hay documentos</strong>
-            Sin documentos, el asistente responderá que no tiene esa información y ofrecerá pasar con una persona.
-          </div>
-        ) : (
-          <div className="rows">
-            {documents.map((doc) => (
-              <div className="data-row" key={doc.id}>
-                <div>
-                  <div className="title">{doc.title}</div>
-                  <div className="meta">
-                    {doc.chunkCount} {doc.chunkCount === 1 ? 'fragmento' : 'fragmentos'}
-                    {doc.source && doc.source !== doc.title ? `, de ${doc.source}` : ''}, {formatDate(doc.createdAt)}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button className="button ghost" onClick={() => view(doc)}>
-                    Ver contenido
-                  </button>
-                  <button className="button ghost danger" onClick={() => remove(doc)}>
-                    Borrar
-                  </button>
-                </div>
+      <Sheet open={viewing !== null} onOpenChange={(open) => !open && setViewing(null)}>
+        <SheetContent className="w-full gap-0 sm:max-w-xl">
+          <SheetHeader className="border-b pr-12">
+            <SheetTitle className="truncate">{viewing?.document.title}</SheetTitle>
+            <SheetDescription>
+              Así quedó el texto que el asistente puede consultar. Si algo se leyó mal, corrige el archivo y vuelve a subirlo.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {viewing?.chunks.map((chunk) => (
+              <div key={chunk.index} className="rounded-lg border bg-muted/30 p-3">
+                <span className="text-xs font-medium text-muted-foreground">Fragmento {chunk.index + 1}</span>
+                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap">{chunk.content}</p>
               </div>
             ))}
           </div>
-        )}
-      </Section>
-
-      {viewing && (
-        <Drawer title={viewing.document.title} onClose={() => setViewing(null)}>
-          <div className="drawer-body">
-            <p className="hint">Así quedó el texto que el asistente puede consultar. Si algo se leyó mal, corrige el archivo y vuelve a subirlo.</p>
-            {viewing.chunks.map((chunk) => (
-              <div className="chunk" key={chunk.index}>
-                <span className="label">Fragmento {chunk.index + 1}</span>
-                {chunk.content}
-              </div>
-            ))}
-          </div>
-        </Drawer>
-      )}
-    </div>
+        </SheetContent>
+      </Sheet>
+    </>
   )
 }

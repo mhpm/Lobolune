@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Panel compilado (se genera con npm run build en src/Lobolune.Panel)
 src/Lobolune.Api/wwwroot/panel/
+
+# Variables de producción para probar la imagen en local
+prod.env

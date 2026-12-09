@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react'
-import { api, type Tenant, type WhatsAppConnection } from '../api'
-import { CopyButton, ErrorNotice, Field, Section } from './ui'
+import { Loader2Icon } from 'lucide-react'
+import { api, type Tenant, type WhatsAppConnection } from '@/api'
+import { ErrorNotice, Field, FieldRow, KeyBox, Loading, Notice, Section } from '@/components/common'
+import { useConfirm } from '@/components/confirm'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 
 /** Conexión del número de WhatsApp Business de la empresa (WhatsApp Cloud API de Meta). */
 export function WhatsAppSection({ tenant, onChanged }: { tenant: Tenant; onChanged: () => void }) {
+  const confirm = useConfirm()
   const [connection, setConnection] = useState<WhatsAppConnection | null>(null)
   const [phoneNumberId, setPhoneNumberId] = useState('')
   const [displayPhone, setDisplayPhone] = useState('')
@@ -44,7 +52,13 @@ export function WhatsAppSection({ tenant, onChanged }: { tenant: Tenant; onChang
   }
 
   async function disconnect() {
-    if (!window.confirm('El asistente dejará de responder por WhatsApp. Las conversaciones anteriores se conservan. ¿Desconectar?')) return
+    const ok = await confirm({
+      title: '¿Desconectar WhatsApp?',
+      description: 'El asistente dejará de responder por WhatsApp. Las conversaciones anteriores se conservan.',
+      confirmLabel: 'Desconectar',
+      destructive: true,
+    })
+    if (!ok) return
     try {
       await api.deleteWhatsapp(tenant.id)
       apply(await api.whatsapp(tenant.id))
@@ -58,102 +72,150 @@ export function WhatsAppSection({ tenant, onChanged }: { tenant: Tenant; onChang
     return (
       <Section title="WhatsApp" description="El mismo asistente, respondiendo en el WhatsApp de la empresa.">
         <ErrorNotice error={error} />
-        {!error && <p className="hint">Cargando…</p>}
+        {!error && <Loading />}
       </Section>
     )
   }
 
   const ready = connection.connected && connection.hasAccessToken && connection.hasAppSecret
   const needsSecrets = !connection.hasAccessToken || !connection.hasAppSecret
+  const status = !connection.connected
+    ? { label: 'Sin conectar', className: 'text-muted-foreground', dot: 'bg-muted-foreground/40' }
+    : !ready
+      ? { label: 'Incompleto', className: 'text-amber-800', dot: 'bg-amber-500' }
+      : connection.isActive
+        ? { label: 'Conectado', className: 'text-emerald-700', dot: 'bg-emerald-500' }
+        : { label: 'En pausa', className: 'text-muted-foreground', dot: 'bg-muted-foreground/60' }
 
   return (
     <Section
       title="WhatsApp"
       description="El mismo asistente, con los mismos documentos y reglas, respondiendo en el WhatsApp Business de la empresa. Lo que escala llega a la misma bandeja."
+      action={
+        <Badge variant="outline" className={`gap-1.5 ${status.className}`}>
+          <span className={`size-1.5 rounded-full ${status.dot}`} /> {status.label}
+        </Badge>
+      }
     >
-      <div className={`notice ${ready && connection.isActive ? 'success' : 'moonlit'}`}>
-        {!connection.connected
-          ? 'Sin conectar. Necesitas una cuenta de WhatsApp Business en Meta (developers.facebook.com).'
-          : !ready
-            ? 'Faltan datos para que funcione: el token de acceso y el secreto de la app.'
-            : connection.isActive
-              ? `Conectado${connection.displayPhone ? ` con ${connection.displayPhone}` : ''}. El asistente responde los mensajes que lleguen a ese número.`
-              : 'Conectado pero en pausa: los mensajes se ignoran.'}
-      </div>
+      {!connection.connected ? (
+        <Notice>Necesitas una cuenta de WhatsApp Business en Meta (developers.facebook.com).</Notice>
+      ) : !ready ? (
+        <Notice tone="warning">Faltan datos para que funcione: el token de acceso y el secreto de la app.</Notice>
+      ) : (
+        connection.isActive && (
+          <p className="text-sm text-muted-foreground">
+            El asistente responde los mensajes que lleguen{connection.displayPhone ? ` a ${connection.displayPhone}` : ' a ese número'}.
+          </p>
+        )
+      )}
 
-      <form onSubmit={save} className="invite-form">
-        <div className="row">
+      <form onSubmit={save} className="flex flex-col gap-5">
+        <FieldRow>
           <Field label="Phone number ID" hint="En Meta: WhatsApp, Configuración de la API.">
             {(id) => (
-              <input id={id} type="text" inputMode="numeric" value={phoneNumberId} placeholder="106540352242922" onChange={(e) => setPhoneNumberId(e.target.value)} />
+              <Input id={id} inputMode="numeric" className="font-mono" value={phoneNumberId} placeholder="106540352242922" onChange={(e) => setPhoneNumberId(e.target.value)} />
             )}
           </Field>
           <Field label="Número (para mostrar)">
-            {(id) => <input id={id} type="text" value={displayPhone} placeholder="+52 55 1234 5678" onChange={(e) => setDisplayPhone(e.target.value)} />}
+            {(id) => <Input id={id} value={displayPhone} placeholder="+52 55 1234 5678" onChange={(e) => setDisplayPhone(e.target.value)} />}
           </Field>
-        </div>
-        <Field
-          label={connection.hasAccessToken ? 'Token de acceso (guardado; escribe uno para reemplazarlo)' : 'Token de acceso'}
-          hint="Usa un token permanente de un usuario del sistema, no el temporal de 24 horas."
-        >
-          {(id) => <input id={id} type="password" autoComplete="off" value={accessToken} onChange={(e) => setAccessToken(e.target.value)} />}
-        </Field>
-        <Field
-          label={connection.hasAppSecret ? 'Secreto de la app (guardado; escribe uno para reemplazarlo)' : 'Secreto de la app'}
-          hint="En Meta: Configuración de la app, Básica. Sirve para comprobar que los mensajes vienen de Meta."
-        >
-          {(id) => <input id={id} type="password" autoComplete="off" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} />}
-        </Field>
+        </FieldRow>
+        <FieldRow>
+          <Field
+            label="Token de acceso"
+            hint={
+              connection.hasAccessToken
+                ? 'Guardado. Escribe uno solo si quieres reemplazarlo.'
+                : 'Usa un token permanente de un usuario del sistema, no el temporal de 24 horas.'
+            }
+          >
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                autoComplete="off"
+                placeholder={connection.hasAccessToken ? '••••••••••••' : ''}
+                value={accessToken}
+                onChange={(e) => setAccessToken(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field
+            label="Secreto de la app"
+            hint={
+              connection.hasAppSecret
+                ? 'Guardado. Escribe uno solo si quieres reemplazarlo.'
+                : 'En Meta: Configuración de la app, Básica. Comprueba que los mensajes vienen de Meta.'
+            }
+          >
+            {(id) => (
+              <Input
+                id={id}
+                type="password"
+                autoComplete="off"
+                placeholder={connection.hasAppSecret ? '••••••••••••' : ''}
+                value={appSecret}
+                onChange={(e) => setAppSecret(e.target.value)}
+              />
+            )}
+          </Field>
+        </FieldRow>
         {connection.connected && (
-          <label className="checkbox">
-            <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-            <span>Responder por WhatsApp</span>
-          </label>
+          <div className="flex items-center gap-2">
+            <Switch id="wa-active" checked={isActive} onCheckedChange={setIsActive} />
+            <Label htmlFor="wa-active" className="font-normal">
+              Responder por WhatsApp
+            </Label>
+          </div>
         )}
         <ErrorNotice error={error} />
-        {saved && <div className="notice success">Guardado.</div>}
-        <div className="form-actions">
-          <button className="button primary" disabled={busy || !phoneNumberId.trim()}>
-            {connection.connected ? 'Guardar' : 'Conectar WhatsApp'}
-          </button>
+        {saved && <Notice tone="success">Guardado.</Notice>}
+        <div className="flex flex-wrap justify-end gap-2">
           {connection.connected && (
-            <button type="button" className="button danger" onClick={disconnect}>
+            <Button type="button" variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={disconnect}>
               Desconectar
-            </button>
+            </Button>
           )}
+          <Button disabled={busy || !phoneNumberId.trim()}>
+            {busy && <Loader2Icon className="animate-spin" />}
+            {connection.connected ? 'Guardar' : 'Conectar WhatsApp'}
+          </Button>
         </div>
       </form>
 
       {connection.connected && (
-        <div className="steps">
-          <span className="label">En Meta, configura el webhook de la app</span>
-          <ol>
-            <li>
+        <div className="flex flex-col gap-4 rounded-lg border bg-muted/30 p-4">
+          <p className="text-sm font-medium">En Meta, configura el webhook de la app</p>
+          <ol className="flex flex-col gap-4 text-sm">
+            <Step n={1}>
               En WhatsApp, Configuración, edita el webhook y pega la URL de devolución de llamada:
-              <div className="key-box">
-                <code>{connection.webhookUrl}</code>
-                <CopyButton text={connection.webhookUrl} />
-              </div>
-            </li>
-            <li>
+              <KeyBox value={connection.webhookUrl} />
+            </Step>
+            <Step n={2}>
               En Token de verificación, pega:
-              <div className="key-box">
-                <code>{connection.verifyToken}</code>
-                <CopyButton text={connection.verifyToken ?? ''} />
-              </div>
-            </li>
-            <li>
+              <KeyBox value={connection.verifyToken ?? ''} />
+            </Step>
+            <Step n={3}>
               Verifica y guarda. Luego suscríbete al campo <code>messages</code>.
-            </li>
-            <li>Escribe al número desde tu WhatsApp para probar.</li>
+            </Step>
+            <Step n={4}>Escribe al número desde tu WhatsApp para probar.</Step>
           </ol>
-          {needsSecrets && <span className="hint">Completa el token y el secreto arriba antes de probar.</span>}
-          <span className="hint">
-            WhatsApp solo permite respuestas libres dentro de las 24 horas siguientes al último mensaje del cliente. Si el equipo
-            responde después, el panel avisa que no se pudo entregar.
-          </span>
+          {needsSecrets && <Notice tone="warning">Completa el token y el secreto arriba antes de probar.</Notice>}
+          <p className="text-xs text-pretty text-muted-foreground">
+            WhatsApp solo permite respuestas libres dentro de las 24 horas siguientes al último mensaje del cliente. Si el equipo responde
+            después, el panel avisa que no se pudo entregar.
+          </p>
         </div>
       )}
     </Section>
+  )
+}
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <li className="flex gap-3">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-card text-xs font-semibold text-muted-foreground">{n}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2 pt-0.5">{children}</div>
+    </li>
   )
 }

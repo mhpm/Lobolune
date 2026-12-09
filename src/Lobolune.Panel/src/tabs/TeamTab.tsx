@@ -1,13 +1,30 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type Member, type Tenant, type TenantRole } from '../api'
-import { ErrorNotice, Field, Section, formatDate } from '../components/ui'
+import { Loader2Icon, SendIcon, UserMinusIcon, UsersIcon } from 'lucide-react'
+import { api, type Member, type Tenant, type TenantRole } from '@/api'
+import { EmptyState, ErrorNotice, Field, FieldRow, Loading, Notice, Section, timeAgo } from '@/components/common'
+import { useConfirm } from '@/components/confirm'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 const ROLE_LABELS: Record<TenantRole, string> = {
   Admin: 'Administrador',
   Agent: 'Agente',
 }
 
+const initials = (m: Member) =>
+  (m.name || m.email)
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('')
+
 export function TeamTab({ tenant }: { tenant: Tenant }) {
+  const confirm = useConfirm()
   const [members, setMembers] = useState<Member[] | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [email, setEmail] = useState('')
@@ -57,7 +74,13 @@ export function TeamTab({ tenant }: { tenant: Tenant }) {
   }
 
   async function remove(member: Member) {
-    if (!window.confirm(`${member.email} dejará de tener acceso a ${tenant.name}. ¿Quitar?`)) return
+    const ok = await confirm({
+      title: `¿Quitar a ${member.name || member.email}?`,
+      description: `Dejará de tener acceso a ${tenant.name}. Puedes invitarlo de nuevo cuando quieras.`,
+      confirmLabel: 'Quitar acceso',
+      destructive: true,
+    })
+    if (!ok) return
     setError(null)
     try {
       await api.removeMember(tenant.id, member.userId)
@@ -68,80 +91,113 @@ export function TeamTab({ tenant }: { tenant: Tenant }) {
   }
 
   return (
-    <div>
+    <>
       <Section
         title="Quién atiende"
         description={`Las personas de ${tenant.name} que entran a este panel. Cuando el asistente pasa una conversación a una persona, les llega un correo con el enlace para responder.`}
       >
         <ErrorNotice error={error} />
         {members === null ? (
-          <p className="hint">Cargando…</p>
+          <Loading />
         ) : members.length === 0 ? (
-          <div className="empty">
-            <strong>Nadie del equipo todavía</strong>
+          <EmptyState icon={UsersIcon} title="Nadie del equipo todavía">
             Si un cliente pide hablar con una persona, nadie recibirá el aviso. Invita al menos a una persona abajo.
-          </div>
+          </EmptyState>
         ) : (
-          <div className="rows">
+          <ul className="-mx-5 divide-y border-y">
             {members.map((m) => (
-              <div className="data-row member-row" key={m.userId}>
-                <div>
-                  <strong>
-                    {m.name || m.email}
-                    {m.isYou && <span className="hint"> (tú)</span>}
-                  </strong>
-                  <span className="meta">
-                    {m.name ? `${m.email}, ` : ''}
-                    {m.lastLoginAt ? `entró por última vez el ${formatDate(m.lastLoginAt)}` : 'aún no entra'}
+              <li key={m.userId} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3">
+                <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
+                    {initials(m)}
                   </span>
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 truncate text-sm font-medium">
+                      {m.name || m.email}
+                      {m.isYou && <Badge variant="secondary">Tú</Badge>}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {m.name ? `${m.email}, ` : ''}
+                      {m.lastLoginAt ? `entró ${timeAgo(m.lastLoginAt)}` : 'aún no entra'}
+                    </p>
+                  </div>
                 </div>
-                <select aria-label={`Rol de ${m.email}`} value={m.role} onChange={(e) => update(m, { role: e.target.value as TenantRole })}>
-                  {Object.entries(ROLE_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-                <label className="checkbox">
-                  <input type="checkbox" checked={m.notifyOnEscalation} onChange={(e) => update(m, { notifyOnEscalation: e.target.checked })} />
-                  <span>Avisar por correo</span>
-                </label>
-                <button className="button ghost" onClick={() => remove(m)}>
-                  Quitar
-                </button>
-              </div>
+                <div className="flex items-center gap-3">
+                  <Select value={m.role} onValueChange={(value) => update(m, { role: value as TenantRole })}>
+                    <SelectTrigger size="sm" aria-label={`Rol de ${m.email}`} className="w-36">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(ROLE_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Switch
+                          size="sm"
+                          aria-label={`Avisar por correo a ${m.email}`}
+                          checked={m.notifyOnEscalation}
+                          onCheckedChange={(notifyOnEscalation) => update(m, { notifyOnEscalation })}
+                        />
+                        Avisos
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent>Recibe un correo cuando una conversación pasa a una persona</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-destructive" onClick={() => remove(m)} aria-label={`Quitar a ${m.email}`}>
+                        <UserMinusIcon />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Quitar acceso</TooltipContent>
+                  </Tooltip>
+                </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
-        <span className="hint">Agente: solo ve y responde conversaciones. Administrador: además configura el asistente, los canales y el equipo.</span>
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">Agente:</span> ve y responde conversaciones.{' '}
+          <span className="font-medium text-foreground">Administrador:</span> además configura el asistente, los canales y el equipo.
+        </p>
       </Section>
 
       <Section title="Invitar" description="Recibe un correo con un enlace para entrar. No necesita contraseña.">
-        <form onSubmit={invite} className="invite-form">
-          <div className="row">
+        <form onSubmit={invite} className="flex flex-col gap-5">
+          <FieldRow className="sm:grid-cols-[1fr_1fr_180px]">
             <Field label="Correo">
-              {(id) => <input id={id} type="email" value={email} placeholder="soporte@empresa.com" onChange={(e) => setEmail(e.target.value)} />}
+              {(id) => <Input id={id} type="email" value={email} placeholder="soporte@empresa.com" onChange={(e) => setEmail(e.target.value)} />}
             </Field>
-            <Field label="Nombre (opcional)">
-              {(id) => <input id={id} type="text" value={name} placeholder="Marta" onChange={(e) => setName(e.target.value)} />}
+            <Field label="Nombre (opcional)">{(id) => <Input id={id} value={name} placeholder="Marta" onChange={(e) => setName(e.target.value)} />}</Field>
+            <Field label="Rol">
+              {(id) => (
+                <Select value={role} onValueChange={(value) => setRole(value as TenantRole)}>
+                  <SelectTrigger id={id} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Agent">Agente</SelectItem>
+                    <SelectItem value="Admin">Administrador</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
             </Field>
-          </div>
-          <Field label="Rol">
-            {(id) => (
-              <select id={id} value={role} onChange={(e) => setRole(e.target.value as TenantRole)}>
-                <option value="Agent">Agente: atiende conversaciones</option>
-                <option value="Admin">Administrador: también configura</option>
-              </select>
-            )}
-          </Field>
-          {invited && <div className="notice success">Invitación enviada a {invited}.</div>}
-          <div className="form-actions">
-            <button className="button primary" disabled={busy || !email.includes('@')}>
+          </FieldRow>
+          {invited && <Notice tone="success">Invitación enviada a {invited}.</Notice>}
+          <div className="flex justify-end">
+            <Button disabled={busy || !email.includes('@')}>
+              {busy ? <Loader2Icon className="animate-spin" /> : <SendIcon />}
               Enviar invitación
-            </button>
+            </Button>
           </div>
         </form>
       </Section>
-    </div>
+    </>
   )
 }

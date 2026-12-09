@@ -1,0 +1,22 @@
+# Secretos y configuración local: nunca dentro de la imagen.
+.env
+**/.env*
+*.env
+src/Lobolune.Api/appsettings.Development.json
+
+# Resultados de compilación y dependencias: se generan dentro del build.
+**/bin/
+**/obj/
+**/node_modules/
+src/Lobolune.Api/wwwroot/panel/
+
+# Lo que el contenedor no usa.
+.git/
+.vs/
+.vscode/
+.idea/
+.claude/
+docs/
+*.md
+requests.http
+docker-compose.yml

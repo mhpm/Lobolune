@@ -2,8 +2,6 @@ interface MoonProps {
   /** Fracción iluminada, de 0 (luna nueva) a 1 (luna llena). */
   fraction: number
   size?: number
-  /** Para la barra lateral oscura. */
-  onNight?: boolean
   className?: string
   title?: string
 }
@@ -12,7 +10,7 @@ interface MoonProps {
  * Luna creciente dibujada con SVG: la parte iluminada crece de derecha a izquierda.
  * La terminadora es un arco elíptico cuyo radio horizontal es r·|1 − 2f|.
  */
-export function Moon({ fraction, size = 56, onNight = false, className, title }: MoonProps) {
+export function Moon({ fraction, size = 56, className, title }: MoonProps) {
   const f = Math.min(1, Math.max(0, fraction))
   const r = 20
   const c = 24
@@ -29,10 +27,24 @@ export function Moon({ fraction, size = 56, onNight = false, className, title }:
       role="img"
       aria-label={title ?? `Configuración al ${Math.round(f * 100)}%`}
     >
-      <circle cx={c} cy={c} r={r} fill={onNight ? '#2e3a6b' : '#dfe3ec'} />
-      {f > 0 && <path d={lit} fill="#f0c866" />}
-      {f >= 1 && <circle cx={c} cy={c} r={r} fill="#f0c866" />}
-      <circle cx={c} cy={c} r={r} fill="none" stroke={onNight ? '#3d4a7f' : '#c9cfdc'} strokeWidth="1" />
+      <circle cx={c} cy={c} r={r} className="fill-moon-dark" />
+      {f > 0 && f < 1 && <path d={lit} className="fill-moon" />}
+      {f >= 1 && <circle cx={c} cy={c} r={r} className="fill-moon" />}
     </svg>
+  )
+}
+
+/** Logotipo: la luna sobre un cuadrado índigo. */
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground"
+      style={{ width: size, height: size }}
+      aria-hidden="true"
+    >
+      <svg width={size * 0.62} height={size * 0.62} viewBox="0 0 24 24">
+        <path d="M15.5 3.2a9 9 0 1 0 5.3 12.6A7.2 7.2 0 0 1 15.5 3.2Z" fill="currentColor" />
+      </svg>
+    </span>
   )
 }

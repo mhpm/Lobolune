@@ -1,28 +1,76 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, setAdminKey, type Me, type Tenant } from './api'
-import { Moon } from './components/Moon'
-import { TestChat } from './components/TestChat'
-import { ErrorNotice, PlusIcon } from './components/ui'
-import { Access, Login } from './pages/Login'
-import { NewTenant } from './pages/NewTenant'
-import { readiness, readinessFraction } from './readiness'
-import { AppearanceTab } from './tabs/AppearanceTab'
-import { BehaviorTab } from './tabs/BehaviorTab'
-import { ConversationsTab } from './tabs/ConversationsTab'
-import { IntegrationTab } from './tabs/IntegrationTab'
-import { KnowledgeTab } from './tabs/KnowledgeTab'
-import { TeamTab } from './tabs/TeamTab'
-import { ToolsTab } from './tabs/ToolsTab'
-import { useConfigDraft } from './useConfigDraft'
+import {
+  BookOpenIcon,
+  ChevronsUpDownIcon,
+  LogOutIcon,
+  MessageCircleIcon,
+  MessagesSquareIcon,
+  PaletteIcon,
+  PauseIcon,
+  PlayIcon,
+  PlugIcon,
+  PlusIcon,
+  SlidersHorizontalIcon,
+  UsersIcon,
+  ZapIcon,
+} from 'lucide-react'
+import { toast } from 'sonner'
+import { api, setAdminKey, type Me, type Tenant } from '@/api'
+import { ErrorNotice } from '@/components/common'
+import { ConfirmProvider, useConfirm } from '@/components/confirm'
+import { Logo, Moon } from '@/components/Moon'
+import { TestChat } from '@/components/TestChat'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from '@/components/ui/sidebar'
+import { Toaster } from '@/components/ui/sonner'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+import { Access, Login } from '@/pages/Login'
+import { NewTenant } from '@/pages/NewTenant'
+import { readiness, readinessFraction } from '@/readiness'
+import { AppearanceTab } from '@/tabs/AppearanceTab'
+import { BehaviorTab } from '@/tabs/BehaviorTab'
+import { ConversationsTab } from '@/tabs/ConversationsTab'
+import { IntegrationTab } from '@/tabs/IntegrationTab'
+import { KnowledgeTab } from '@/tabs/KnowledgeTab'
+import { TeamTab } from '@/tabs/TeamTab'
+import { ToolsTab } from '@/tabs/ToolsTab'
+import { useConfigDraft } from '@/useConfigDraft'
 
 const TABS = [
-  { id: 'conversaciones', label: 'Conversaciones', adminOnly: false },
-  { id: 'conocimiento', label: 'Conocimiento', adminOnly: true },
-  { id: 'comportamiento', label: 'Comportamiento', adminOnly: true },
-  { id: 'acciones', label: 'Acciones', adminOnly: true },
-  { id: 'apariencia', label: 'Apariencia', adminOnly: true },
-  { id: 'integracion', label: 'Canales e integración', adminOnly: true },
-  { id: 'equipo', label: 'Equipo', adminOnly: true },
+  { id: 'conversaciones', label: 'Conversaciones', icon: MessagesSquareIcon, adminOnly: false },
+  { id: 'conocimiento', label: 'Conocimiento', icon: BookOpenIcon, adminOnly: true },
+  { id: 'comportamiento', label: 'Comportamiento', icon: SlidersHorizontalIcon, adminOnly: true },
+  { id: 'acciones', label: 'Acciones', icon: ZapIcon, adminOnly: true },
+  { id: 'apariencia', label: 'Apariencia', icon: PaletteIcon, adminOnly: true },
+  { id: 'integracion', label: 'Canales', icon: PlugIcon, adminOnly: true },
+  { id: 'equipo', label: 'Equipo', icon: UsersIcon, adminOnly: true },
 ] as const
 
 type TabId = (typeof TABS)[number]['id']
@@ -49,11 +97,21 @@ const go = (path: string) => {
 }
 
 export default function App() {
+  return (
+    <TooltipProvider delayDuration={300}>
+      <ConfirmProvider>
+        <Panel />
+        <Toaster theme="light" position="bottom-center" />
+      </ConfirmProvider>
+    </TooltipProvider>
+  )
+}
+
+function Panel() {
   const [me, setMe] = useState<Me | null | undefined>(undefined)
   const [route, setRoute] = useState(() => parseRoute(window.location.hash))
   const [tenants, setTenants] = useState<Tenant[] | null>(null)
   const [error, setError] = useState<unknown>(null)
-  const [toast, setToast] = useState<string | null>(null)
 
   const loadMe = useCallback(async () => {
     try {
@@ -98,12 +156,6 @@ export default function App() {
     return () => clearInterval(timer)
   }, [me, refresh])
 
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(null), 2400)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   // Sin empresa elegida: abre la primera.
   useEffect(() => {
     if (route.page === 'home' && tenants && tenants.length > 0) go(`/t/${tenants[0].id}`)
@@ -119,6 +171,7 @@ export default function App() {
   if (me === null) return <Login onSuccess={loadMe} />
 
   const current = route.page === 'tenant' ? tenants?.find((t) => t.id === route.id) : undefined
+  const currentTab = route.page === 'tenant' ? TABS.find((t) => t.id === route.tab) : undefined
 
   async function logout() {
     setAdminKey(null)
@@ -132,102 +185,190 @@ export default function App() {
   }
 
   return (
-    <div className="shell">
-      <nav className="sidebar" aria-label="Empresas">
-        <div className="brand">
-          <Moon fraction={0.62} size={30} onNight title="Lobolune" />
-          Lobolune
-        </div>
-        <div className="sidebar-section">
-          <span className="sidebar-heading">{me.isPlatformAdmin ? 'Empresas' : tenants?.length === 1 ? 'Tu empresa' : 'Tus empresas'}</span>
-          {tenants?.map((t) => (
-            <button
-              key={t.id}
-              className="tenant-link"
-              aria-current={current?.id === t.id ? 'page' : undefined}
-              onClick={() => go(`/t/${t.id}`)}
-            >
-              <Moon
-                fraction={readinessFraction(t)}
-                size={22}
-                onNight
-                title={`${t.name}: configuración al ${Math.round(readinessFraction(t) * 100)}%`}
-              />
-              <span className="name">{t.name}</span>
-              {!t.isActive && <span className="paused">en pausa</span>}
-              {t.escalatedCount > 0 && (
-                <span className="badge" title="Conversaciones que esperan a una persona">
-                  {t.escalatedCount}
-                </span>
-              )}
-            </button>
-          ))}
-          {me.isPlatformAdmin && (
-            <button className="tenant-link sidebar-new" aria-current={route.page === 'new' ? 'page' : undefined} onClick={() => go('/nueva')}>
-              <PlusIcon /> Nueva empresa
-            </button>
-          )}
-        </div>
-        <div className="sidebar-footer">
-          <span className="who" title={me.user?.email}>
-            {me.user ? me.user.name || me.user.email : 'Clave de administración'}
-          </span>
-          <button className="link-button" onClick={logout}>
-            Salir
-          </button>
-        </div>
-      </nav>
-
-      <main className="main">
-        <ErrorNotice error={error} />
-        {route.page === 'new' && me.isPlatformAdmin && <NewTenant onCreated={refresh} onOpen={(id) => go(`/t/${id}`)} />}
-        {route.page === 'home' && tenants?.length === 0 && (
-          <div className="content">
-            {me.isPlatformAdmin ? (
+    <SidebarProvider>
+      <AppSidebar
+        me={me}
+        tenants={tenants}
+        currentId={current?.id}
+        creating={route.page === 'new'}
+        onLogout={logout}
+      />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur sm:px-4">
+          <SidebarTrigger className="-ml-1 text-muted-foreground" />
+          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
+          <nav aria-label="Ubicación" className="flex min-w-0 items-center gap-1.5 text-sm">
+            {route.page === 'new' ? (
+              <span className="font-medium">Nueva empresa</span>
+            ) : current ? (
               <>
-                <h1 className="page-title">Todavía no hay empresas</h1>
-                <p className="lede">Crea la primera para cargar sus documentos y reglas, y obtener el código del chat.</p>
-                <button className="button primary" onClick={() => go('/nueva')}>
-                  Crear empresa
-                </button>
+                <span className={cn('truncate', currentTab ? 'text-muted-foreground' : 'font-medium')}>{current.name}</span>
+                {currentTab && (
+                  <>
+                    <span className="text-muted-foreground/60">/</span>
+                    <span className="truncate font-medium">{currentTab.label}</span>
+                  </>
+                )}
               </>
             ) : (
-              <>
-                <h1 className="page-title">Sin empresas asignadas</h1>
-                <p className="lede">Tu acceso ya no incluye ninguna empresa. Pídele a un administrador de tu empresa que te invite de nuevo.</p>
-              </>
+              <span className="font-medium">Lobolune</span>
             )}
-          </div>
-        )}
-        {route.page === 'tenant' && tenants && !current && (
-          <div className="content">
-            <h1 className="page-title">No encontramos esa empresa</h1>
-            <p className="lede">Puede que se haya borrado o que no tengas acceso. Elige otra en la lista.</p>
-          </div>
-        )}
-        {route.page === 'tenant' && current && (
-          <TenantView
-            key={current.id}
-            tenant={current}
-            me={me}
-            tab={route.tab}
-            conversationId={route.conversationId}
-            onChanged={refresh}
-            onSaved={(saved) => {
-              setTenants((list) => list?.map((t) => (t.id === saved.id ? { ...saved, channels: t.channels } : t)) ?? null)
-              setToast('Cambios guardados')
-            }}
-            onToast={setToast}
-          />
-        )}
-      </main>
+          </nav>
+        </header>
 
-      {toast && (
-        <div className="toast" role="status">
-          {toast}
-        </div>
-      )}
+        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-6 pb-28 sm:px-6 lg:px-8">
+          <ErrorNotice error={error} />
+          {route.page === 'new' && me.isPlatformAdmin && <NewTenant onCreated={refresh} onOpen={(id) => go(`/t/${id}`)} />}
+          {route.page === 'home' && tenants?.length === 0 && (
+            <EmptyPage
+              title={me.isPlatformAdmin ? 'Todavía no hay empresas' : 'Sin empresas asignadas'}
+              description={
+                me.isPlatformAdmin
+                  ? 'Crea la primera para cargar sus documentos y reglas, y obtener el código del chat.'
+                  : 'Tu acceso ya no incluye ninguna empresa. Pídele a un administrador de tu empresa que te invite de nuevo.'
+              }
+            >
+              {me.isPlatformAdmin && (
+                <Button size="lg" onClick={() => go('/nueva')}>
+                  <PlusIcon /> Crear empresa
+                </Button>
+              )}
+            </EmptyPage>
+          )}
+          {route.page === 'tenant' && tenants && !current && (
+            <EmptyPage title="No encontramos esa empresa" description="Puede que se haya borrado o que no tengas acceso. Elige otra en la lista." />
+          )}
+          {route.page === 'tenant' && current && (
+            <TenantView
+              key={current.id}
+              tenant={current}
+              me={me}
+              tab={route.tab}
+              conversationId={route.conversationId}
+              onChanged={refresh}
+              onSaved={(saved) => {
+                setTenants((list) => list?.map((t) => (t.id === saved.id ? { ...saved, channels: t.channels } : t)) ?? null)
+                toast.success('Cambios guardados')
+              }}
+            />
+          )}
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
+  )
+}
+
+function EmptyPage({ title, description, children }: { title: string; description: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24 text-center">
+      <Moon fraction={0.15} size={56} />
+      <h1 className="mt-2 text-xl font-semibold tracking-tight">{title}</h1>
+      <p className="max-w-sm text-sm text-pretty text-muted-foreground">{description}</p>
+      {children && <div className="mt-3">{children}</div>}
     </div>
+  )
+}
+
+function AppSidebar({
+  me,
+  tenants,
+  currentId,
+  creating,
+  onLogout,
+}: {
+  me: Me
+  tenants: Tenant[] | null
+  currentId: string | undefined
+  creating: boolean
+  onLogout: () => void
+}) {
+  const { isMobile, setOpenMobile } = useSidebar()
+  const navigate = (path: string) => {
+    go(path)
+    if (isMobile) setOpenMobile(false)
+  }
+  const who = me.user ? me.user.name || me.user.email : 'Clave de administración'
+  const initials = who
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('')
+
+  return (
+    <Sidebar>
+      <SidebarHeader className="px-3 pt-3">
+        <div className="flex items-center gap-2.5 px-1 py-1">
+          <Logo size={28} />
+          <span className="text-[0.95rem] font-semibold tracking-tight">Lobolune</span>
+        </div>
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>{me.isPlatformAdmin ? 'Empresas' : tenants?.length === 1 ? 'Tu empresa' : 'Tus empresas'}</SidebarGroupLabel>
+          <SidebarMenu>
+            {tenants?.map((t) => {
+              const fraction = readinessFraction(t)
+              return (
+                <SidebarMenuItem key={t.id}>
+                  <SidebarMenuButton
+                    isActive={currentId === t.id}
+                    onClick={() => navigate(`/t/${t.id}`)}
+                    tooltip={t.name}
+                    className="h-9"
+                  >
+                    <Moon fraction={fraction} size={18} title={`${t.name}: configuración al ${Math.round(fraction * 100)}%`} />
+                    <span className={cn('truncate', !t.isActive && 'text-muted-foreground')}>{t.name}</span>
+                    {!t.isActive && <PauseIcon className="ml-auto size-3.5! text-muted-foreground" aria-label="En pausa" />}
+                  </SidebarMenuButton>
+                  {t.escalatedCount > 0 && (
+                    <SidebarMenuBadge className="rounded-full bg-amber-100 px-1.5 text-amber-800 peer-hover/menu-button:text-amber-800 peer-data-[active=true]/menu-button:text-amber-800">
+                      <span className="sr-only">Esperan a una persona: </span>
+                      {t.escalatedCount}
+                    </SidebarMenuBadge>
+                  )}
+                </SidebarMenuItem>
+              )
+            })}
+            {me.isPlatformAdmin && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={creating} onClick={() => navigate('/nueva')} className="h-9 text-muted-foreground">
+                  <PlusIcon />
+                  <span>Nueva empresa</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+          </SidebarMenu>
+        </SidebarGroup>
+      </SidebarContent>
+
+      <SidebarFooter className="p-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-xs font-semibold">
+                {initials || 'L'}
+              </span>
+              <span className="grid min-w-0 flex-1 text-left leading-tight">
+                <span className="truncate text-sm font-medium">{who}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {me.isPlatformAdmin ? 'Administra Lobolune' : me.user?.email}
+                </span>
+              </span>
+              <ChevronsUpDownIcon className="ml-auto text-muted-foreground" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side={isMobile ? 'top' : 'right'} align="end" className="w-56">
+            <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{me.user?.email ?? who}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={onLogout}>
+              <LogOutIcon /> Cerrar sesión
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarFooter>
+    </Sidebar>
   )
 }
 
@@ -238,7 +379,6 @@ function TenantView({
   conversationId,
   onChanged,
   onSaved,
-  onToast,
 }: {
   tenant: Tenant
   me: Me
@@ -246,8 +386,8 @@ function TenantView({
   conversationId: string | null
   onChanged: () => void
   onSaved: (tenant: Tenant) => void
-  onToast: (message: string) => void
 }) {
+  const confirm = useConfirm()
   const isAdmin = tenant.role === 'Admin'
   const tabs = TABS.filter((t) => isAdmin || !t.adminOnly)
   // Por defecto: si hay gente esperando o es agente, la bandeja; si no, el conocimiento.
@@ -259,6 +399,7 @@ function TenantView({
   const [statusError, setStatusError] = useState<unknown>(null)
   const steps = readiness(tenant)
   const done = steps.filter((s) => s.done).length
+  const assistant = tenant.config.persona.assistantName
 
   // Avisa antes de cerrar la pestaña con cambios sin guardar.
   useEffect(() => {
@@ -269,89 +410,135 @@ function TenantView({
   }, [draft.dirty])
 
   async function toggleActive() {
-    if (tenant.isActive && !window.confirm(`Al pausar, el asistente de ${tenant.name} deja de responder en todos sus canales. ¿Pausar?`)) return
+    if (
+      tenant.isActive &&
+      !(await confirm({
+        title: `¿Pausar a ${assistant}?`,
+        description: `El asistente de ${tenant.name} deja de responder en todos sus canales hasta que lo actives de nuevo.`,
+        confirmLabel: 'Pausar',
+        destructive: true,
+      }))
+    )
+      return
     try {
       await api.updateTenant(tenant.id, tenant.name, !tenant.isActive)
       onChanged()
-      onToast(tenant.isActive ? 'Asistente en pausa' : 'Asistente activado')
+      toast.success(tenant.isActive ? 'Asistente en pausa' : 'Asistente activado')
     } catch (e) {
       setStatusError(e)
     }
   }
 
   return (
-    <div className="content">
-      <header className="tenant-header">
-        <Moon fraction={done / steps.length} size={72} className="moon-rise" key={done} />
-        <div>
-          <h1>{tenant.name}</h1>
-          {isAdmin ? (
-            <>
-              <p className="readiness">
-                {done === steps.length ? (
-                  <strong>Listo para atender a sus clientes.</strong>
-                ) : (
-                  <>
-                    <strong>
-                      {done} de {steps.length}
-                    </strong>{' '}
-                    pasos para dejar listo a {tenant.config.persona.assistantName}.
-                  </>
-                )}
-                {!tenant.isActive && ' Ahora está en pausa.'}
-              </p>
-              <ul className="readiness-list">
-                {steps.map((s) => (
-                  <li key={s.label} data-done={s.done}>
-                    <span className="dot" aria-hidden="true" />
-                    {s.done ? s.label : <a href={`#/t/${tenant.id}/${s.tab}`}>{s.label}</a>}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="readiness">
-              {tenant.escalatedCount > 0 ? (
-                <strong>
-                  {tenant.escalatedCount === 1 ? 'Una persona espera' : `${tenant.escalatedCount} personas esperan`} respuesta del equipo.
-                </strong>
-              ) : (
-                <>{tenant.config.persona.assistantName} está atendiendo. Aquí aparecen las conversaciones que necesiten a una persona.</>
-              )}
-            </p>
-          )}
+    <>
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-2xl font-semibold tracking-tight">{tenant.name}</h1>
+            {tenant.isActive ? (
+              <Badge variant="outline" className="gap-1.5 text-muted-foreground">
+                <span className="size-1.5 rounded-full bg-emerald-500" /> Activo
+              </Badge>
+            ) : (
+              <Badge variant="secondary" className="gap-1.5">
+                <PauseIcon /> En pausa
+              </Badge>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {tenant.escalatedCount > 0 ? (
+              <span className="font-medium text-amber-700">
+                {tenant.escalatedCount === 1 ? 'Una persona espera' : `${tenant.escalatedCount} personas esperan`} respuesta del equipo.
+              </span>
+            ) : (
+              <>
+                {assistant} {tenant.isActive ? 'está atendiendo.' : 'no está respondiendo.'}
+                {!isAdmin && ' Aquí aparecen las conversaciones que necesiten a una persona.'}
+              </>
+            )}
+          </p>
         </div>
-        <div className="header-actions">
-          {isAdmin && (
-            <button className="button primary" onClick={() => setTesting(true)}>
-              Probar el asistente
-            </button>
-          )}
+        <div className="flex shrink-0 gap-2">
           {me.isPlatformAdmin && (
-            <button className="button ghost" onClick={toggleActive}>
+            <Button variant="outline" onClick={toggleActive}>
+              {tenant.isActive ? <PauseIcon /> : <PlayIcon />}
               {tenant.isActive ? 'Pausar' : 'Activar'}
-            </button>
+            </Button>
+          )}
+          {isAdmin && (
+            <Button onClick={() => setTesting(true)}>
+              <MessageCircleIcon /> Probar el asistente
+            </Button>
           )}
         </div>
       </header>
       <ErrorNotice error={statusError} />
 
-      {tabs.length > 1 && (
-        <div className="tabs" role="tablist">
-          {tabs.map((t) => (
-            <button key={t.id} role="tab" className="tab" aria-selected={tab === t.id} onClick={() => go(`/t/${tenant.id}/${t.id}`)}>
-              {t.label}
-              {t.id === 'conocimiento' && tenant.documentCount > 0 && <span className="count"> {tenant.documentCount}</span>}
-              {t.id === 'conversaciones' && tenant.escalatedCount > 0 && <span className="badge">{tenant.escalatedCount}</span>}
-            </button>
-          ))}
-        </div>
+      {isAdmin && done < steps.length && (
+        <section aria-label="Configuración pendiente" className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:gap-5">
+          <div className="flex items-center gap-3 sm:w-64 sm:shrink-0">
+            <Moon fraction={done / steps.length} size={36} />
+            <div className="flex-1">
+              <p className="text-sm font-medium">
+                {done} de {steps.length} pasos listos
+              </p>
+              <Progress value={(done / steps.length) * 100} className="mt-1.5 h-1.5" />
+            </div>
+          </div>
+          <ul className="flex flex-wrap gap-1.5">
+            {steps
+              .filter((s) => !s.done)
+              .map((s) => (
+                <li key={s.label}>
+                  <a
+                    href={`#/t/${tenant.id}/${s.tab}`}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-full border border-dashed px-3 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent hover:text-accent-foreground"
+                  >
+                    <PlusIcon className="size-3" />
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+          </ul>
+        </section>
       )}
 
-      <div role="tabpanel">
-        {tab === 'conversaciones' && (
-          <ConversationsTab tenant={tenant} me={me} conversationId={conversationId} onChanged={onChanged} />
-        )}
+      {tabs.length > 1 && (
+        <nav aria-label="Secciones" className="scrollbar-none -mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
+          <div className="flex gap-1">
+            {tabs.map((t) => {
+              const Icon = t.icon
+              const active = tab === t.id
+              return (
+                <a
+                  key={t.id}
+                  href={`#/t/${tenant.id}/${t.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'relative inline-flex h-10 shrink-0 items-center gap-2 px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground',
+                    'after:absolute after:inset-x-1.5 after:-bottom-px after:h-0.5 after:rounded-full',
+                    active && 'text-foreground after:bg-primary',
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {t.label}
+                  {t.id === 'conocimiento' && tenant.documentCount > 0 && (
+                    <span className="text-xs text-muted-foreground tabular-nums">{tenant.documentCount}</span>
+                  )}
+                  {t.id === 'conversaciones' && tenant.escalatedCount > 0 && (
+                    <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 tabular-nums">
+                      {tenant.escalatedCount}
+                    </span>
+                  )}
+                </a>
+              )
+            })}
+          </div>
+        </nav>
+      )}
+
+      <div className="flex flex-col gap-5">
+        {tab === 'conversaciones' && <ConversationsTab tenant={tenant} me={me} conversationId={conversationId} onChanged={onChanged} />}
         {tab === 'conocimiento' && <KnowledgeTab tenant={tenant} onChanged={onChanged} />}
         {tab === 'comportamiento' && <BehaviorTab draft={draft} />}
         {tab === 'acciones' && <ToolsTab tenant={tenant} draft={draft} onChanged={onChanged} />}
@@ -361,20 +548,26 @@ function TenantView({
       </div>
 
       {isAdmin && (draft.dirty || draft.error != null) && (
-        <div className="save-bar" role="region" aria-label="Cambios sin guardar">
-          <span>{draft.error ? (draft.error as Error).message : 'Tienes cambios sin guardar.'}</span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="button" onClick={draft.discard} disabled={draft.saving}>
+        <div
+          role="region"
+          aria-label="Cambios sin guardar"
+          className="fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-xl animate-in items-center justify-between gap-3 rounded-xl border bg-card py-2 pr-2 pl-4 shadow-lg duration-200 fade-in-0 slide-in-from-bottom-4 md:left-[calc(var(--sidebar-width)+1rem)]"
+        >
+          <span className={cn('text-sm', draft.error ? 'text-destructive' : 'text-muted-foreground')}>
+            {draft.error ? (draft.error as Error).message : 'Tienes cambios sin guardar'}
+          </span>
+          <div className="flex shrink-0 gap-2">
+            <Button variant="ghost" onClick={draft.discard} disabled={draft.saving}>
               Descartar
-            </button>
-            <button className="button primary" onClick={draft.save} disabled={draft.saving}>
-              {draft.saving ? 'Guardando…' : 'Guardar cambios'}
-            </button>
+            </Button>
+            <Button onClick={draft.save} disabled={draft.saving}>
+              {draft.saving ? 'Guardando…' : 'Guardar'}
+            </Button>
           </div>
         </div>
       )}
 
-      {testing && <TestChat tenant={tenant} dirty={draft.dirty} onClose={() => setTesting(false)} />}
-    </div>
+      <TestChat tenant={tenant} dirty={draft.dirty} open={testing} onOpenChange={setTesting} />
+    </>
   )
 }
