@@ -22,8 +22,7 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("Falta ConnectionStrings:Default.");
+        var connectionString = DatabaseConnection.Resolve(configuration);
 
         services.Configure<AiOptions>(configuration.GetSection(AiOptions.SectionName));
         services.Configure<PlatformOptions>(configuration.GetSection(PlatformOptions.SectionName));

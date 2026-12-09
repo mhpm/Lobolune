@@ -308,7 +308,7 @@ Van en el panel del hosting, nunca en el repositorio. En variables de entorno, e
 
 | Variable | Valor |
 |---|---|
-| `ConnectionStrings__Default` | `Host=…;Port=5432;Database=…;Username=…;Password=…;SSL Mode=Require` |
+| `ConnectionStrings__Default` | La URL que da el proveedor (`postgresql://usuario:clave@host:5432/base`) o el formato `Host=…;Port=5432;Database=…;Username=…;Password=…`. También se lee `DATABASE_URL` |
 | `AI__Providers__gemini__ApiKey` | Clave de Google AI Studio (plan de pago para datos reales) |
 | `App__PublicBaseUrl` | URL pública, ej. `https://soporte.tudominio.com` |
 | `Admin__OwnerEmails` | Tu correo de dueño de la plataforma |
