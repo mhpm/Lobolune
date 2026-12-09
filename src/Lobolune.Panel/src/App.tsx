@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { ThemeProvider } from 'next-themes'
 import {
   BookOpenIcon,
   ChevronsUpDownIcon,
@@ -23,6 +24,7 @@ import { ConfirmProvider, useConfirm } from '@/components/confirm'
 import { DeleteTenantDialog } from '@/components/DeleteTenantDialog'
 import { Logo, Moon } from '@/components/Moon'
 import { TestChat } from '@/components/TestChat'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -101,12 +103,14 @@ const go = (path: string) => {
 
 export default function App() {
   return (
-    <TooltipProvider delayDuration={300}>
-      <ConfirmProvider>
-        <Panel />
-        <Toaster theme="light" position="bottom-center" />
-      </ConfirmProvider>
-    </TooltipProvider>
+    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange storageKey="lobolune-theme">
+      <TooltipProvider delayDuration={300}>
+        <ConfirmProvider>
+          <Panel />
+          <Toaster position="bottom-center" />
+        </ConfirmProvider>
+      </TooltipProvider>
+    </ThemeProvider>
   )
 }
 
@@ -217,6 +221,7 @@ function Panel() {
               <span className="font-medium">Lobolune</span>
             )}
           </nav>
+          <ThemeToggle className="ml-auto" />
         </header>
 
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-6 pb-28 sm:px-6 lg:px-8">

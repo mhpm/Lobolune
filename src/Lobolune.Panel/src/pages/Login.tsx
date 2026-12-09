@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { ArrowLeftIcon, KeyRoundIcon, Loader2Icon, MailCheckIcon, MailIcon } from 'lucide-react'
 import { api, ApiError, setAdminKey } from '@/api'
 import { Notice } from '@/components/common'
@@ -9,7 +10,8 @@ import { Label } from '@/components/ui/label'
 
 function AuthLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center bg-background px-4 py-12">
+    <div className="relative flex min-h-svh flex-col items-center justify-center bg-background px-4 py-12">
+      <ThemeToggle className="absolute top-4 right-4" />
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center justify-center gap-2.5">
           <Logo size={32} />
