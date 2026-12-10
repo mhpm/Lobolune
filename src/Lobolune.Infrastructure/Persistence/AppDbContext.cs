@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Lobolune.Core.Abstractions;
@@ -8,7 +9,7 @@ using Lobolune.Core.Domain;
 namespace Lobolune.Infrastructure.Persistence;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenantContext tenantContext)
-    : DbContext(options)
+    : DbContext(options), IDataProtectionKeyContext
 {
     internal static readonly JsonSerializerOptions ConfigJson = new(JsonSerializerDefaults.Web)
     {
@@ -34,7 +35,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenant
 
     public DbSet<UserSession> UserSessions => Set<UserSession>();
 
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
+
     public DbSet<ChannelConnection> ChannelConnections => Set<ChannelConnection>();
+
+    /// <summary>Llaves de protección de datos (cifrado de estado OAuth y cookies), compartidas entre instancias.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     /// <summary>
     /// Usado por los filtros globales: EF lo evalúa en cada consulta, así ninguna
@@ -104,8 +110,22 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options, ITenant
         {
             e.ToTable("login_tokens");
             e.HasIndex(t => t.TokenHash).IsUnique();
+            e.Property(t => t.Purpose).HasConversion<string>().HasMaxLength(20).HasDefaultValue(LoginTokenPurpose.Login);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<ExternalLogin>(e =>
+        {
+            e.ToTable("external_logins");
+            e.Property(x => x.Provider).HasMaxLength(20);
+            e.Property(x => x.Subject).HasMaxLength(255);
+            e.Property(x => x.Email).HasMaxLength(320);
+            e.HasIndex(x => new { x.Provider, x.Subject }).IsUnique();
+            e.HasIndex(x => new { x.UserId, x.Provider }).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
 
         modelBuilder.Entity<UserSession>(e =>
         {
