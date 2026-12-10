@@ -57,21 +57,24 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
     }
 
     /// <summary>
-    /// Valida y consume un enlace: hash, propósito, sin usar y sin vencer. Marca <c>UsedAt</c> pero no guarda
-    /// (lo hace quien llama). null si no vale.
+    /// Consume un enlace de forma atómica: solo si el hash existe, el propósito está permitido, no se usó y no venció.
+    /// Dos canjes simultáneos del mismo enlace no pueden ganar los dos. Un enlace rechazado queda sin consumir.
+    /// null si no vale.
     /// </summary>
-    public async Task<(LoginToken Token, User User)?> RedeemAsync(string token, LoginTokenPurpose expected, CancellationToken ct)
+    public async Task<(LoginToken Token, User User)?> RedeemAsync(string token, CancellationToken ct, params LoginTokenPurpose[] allowed)
     {
         var now = time.GetUtcNow();
         var hash = ApiKeys.Hash(token ?? "");
-        var login = await db.LoginTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
-        if (login is null || login.Purpose != expected || login.UsedAt is not null || login.ExpiresAt <= now)
+        var consumed = await db.LoginTokens
+            .Where(t => t.TokenHash == hash && t.UsedAt == null && t.ExpiresAt > now && allowed.Contains(t.Purpose))
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.UsedAt, now), ct);
+        if (consumed != 1)
         {
             return null;
         }
 
+        var login = await db.LoginTokens.AsNoTracking().FirstAsync(t => t.TokenHash == hash, ct);
         var user = await db.Users.FirstAsync(u => u.Id == login.UserId, ct);
-        login.UsedAt = now;
         return (login, user);
     }
 

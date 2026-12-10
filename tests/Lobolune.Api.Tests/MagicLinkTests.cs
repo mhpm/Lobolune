@@ -51,6 +51,56 @@ public class MagicLinkTests(LoboluneFactory factory)
         Assert.Equal("Invite", (await verify.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("purpose").GetString());
     }
 
+    private async Task<string> InsertTokenAsync(Guid userId, LoginTokenPurpose purpose)
+    {
+        var token = ApiKeys.RandomToken(32);
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        db.LoginTokens.Add(new LoginToken
+        {
+            UserId = userId,
+            TokenHash = ApiKeys.Hash(token),
+            Purpose = purpose,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(20),
+        });
+        await db.SaveChangesAsync();
+        return token;
+    }
+
+    [Fact]
+    public async Task Verify_SameTokenTwice_SecondFails()
+    {
+        var user = await TestData.CreateUserAsync(factory.Services, TestData.NewEmail());
+        var token = await InsertTokenAsync(user.Id, LoginTokenPurpose.Login);
+        var client = factory.CreatePanelClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync("/auth/verify", new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/auth/verify", new { token })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Verify_ResetToken_NotConsumed()
+    {
+        var user = await TestData.CreateUserAsync(factory.Services, TestData.NewEmail());
+        var token = await InsertTokenAsync(user.Id, LoginTokenPurpose.PasswordReset);
+        var client = factory.CreatePanelClient();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/auth/verify", new { token })).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var hash = ApiKeys.Hash(token);
+        Assert.Null((await db.LoginTokens.AsNoTracking().SingleAsync(t => t.TokenHash == hash)).UsedAt);
+    }
+
+    [Fact]
+    public async Task Verify_UserWithoutAccess_Rejected()
+    {
+        var user = await TestData.CreateUserAsync(factory.Services, TestData.NewEmail(), withMembership: false);
+        var token = await InsertTokenAsync(user.Id, LoginTokenPurpose.Login);
+        var client = factory.CreatePanelClient();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/auth/verify", new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/auth/me")).StatusCode);
+    }
+
     [Fact]
     public async Task Verify_ResetToken_Rejected()
     {

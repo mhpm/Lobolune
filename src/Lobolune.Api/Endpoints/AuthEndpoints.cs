@@ -46,15 +46,17 @@ public static class AuthEndpoints
 
         auth.MapPost("/verify", async (VerifyLoginRequest request, HttpContext http, LoginLinks links, UserSessions sessions, CancellationToken ct) =>
         {
-            var redeemed = await links.RedeemAsync(request.Token, LoginTokenPurpose.Login, ct)
-                ?? await links.RedeemAsync(request.Token, LoginTokenPurpose.Invite, ct);
-            if (redeemed is not var (login, user))
+            var redeemed = await links.RedeemAsync(request.Token, ct, LoginTokenPurpose.Login, LoginTokenPurpose.Invite);
+
+            // Mismo mensaje si el enlace no vale o si la persona ya no tiene acceso: no se puede averiguar cuál.
+            if (redeemed is null || !await sessions.HasAccessAsync(redeemed.Value.User, ct))
             {
                 return Results.Problem(
                     "El enlace venció o ya se usó. Pide uno nuevo con tu correo.",
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
+            var (login, user) = redeemed.Value;
             await sessions.StartAsync(http, user, ct);
             return Results.Ok(new VerifyLoginResponse(login.Purpose));
         }).RequireRateLimiting(RateLimitPolicies.Auth);
