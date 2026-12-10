@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ThemeProvider } from 'next-themes'
 import {
   BookOpenIcon,
+  LifeBuoyIcon,
   ChevronsUpDownIcon,
   LogOutIcon,
   MessageCircleIcon,
@@ -60,6 +61,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { Access, Login } from '@/pages/Login'
 import { NewTenant } from '@/pages/NewTenant'
+import { Guide } from '@/pages/Guide'
+import { isGuideSection, type GuideSectionId } from '@/pages/guideSections'
 import { readiness, readinessFraction } from '@/readiness'
 import { AppearanceTab } from '@/tabs/AppearanceTab'
 import { BehaviorTab } from '@/tabs/BehaviorTab'
@@ -91,6 +94,7 @@ type TabId = (typeof TABS)[number]['id']
 type Route =
   | { page: 'home' }
   | { page: 'new' }
+  | { page: 'guide'; section: GuideSectionId | null }
   | { page: 'access'; token: string }
   | { page: 'tenant'; id: string; tab: TabId | null; conversationId: string | null }
 
@@ -98,6 +102,7 @@ function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/')
   if (parts[0] === 'acceder' && parts[1]) return { page: 'access', token: parts[1] }
   if (parts[0] === 'nueva') return { page: 'new' }
+  if (parts[0] === 'guia') return { page: 'guide', section: isGuideSection(parts[1]) ? parts[1] : null }
   if (parts[0] === 't' && parts[1]) {
     const tab = TABS.some((t) => t.id === parts[2]) ? (parts[2] as TabId) : null
     return { page: 'tenant', id: parts[1], tab, conversationId: tab === 'conversaciones' ? (parts[3] ?? null) : null }
@@ -206,6 +211,7 @@ function Panel() {
         tenants={tenants}
         currentId={current?.id}
         creating={route.page === 'new'}
+        inGuide={route.page === 'guide'}
         onLogout={logout}
       />
       <SidebarInset className="min-w-0">
@@ -215,6 +221,8 @@ function Panel() {
           <nav aria-label="Ubicación" className="flex min-w-0 items-center gap-1.5 text-sm">
             {route.page === 'new' ? (
               <span className="font-medium">Nueva empresa</span>
+            ) : route.page === 'guide' ? (
+              <span className="font-medium">Guía de uso</span>
             ) : current ? (
               <>
                 <span className={cn('truncate', currentTab ? 'text-muted-foreground' : 'font-medium')}>{current.name}</span>
@@ -240,6 +248,7 @@ function Panel() {
 
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-6 pb-28 sm:px-6 lg:px-8">
           <ErrorNotice error={error} />
+          {route.page === 'guide' && <Guide section={route.section} />}
           {route.page === 'new' && me.isPlatformAdmin && <NewTenant onCreated={refresh} onOpen={(id) => go(`/t/${id}`)} />}
           {route.page === 'home' && tenants?.length === 0 && (
             <EmptyPage
@@ -300,12 +309,14 @@ function AppSidebar({
   tenants,
   currentId,
   creating,
+  inGuide,
   onLogout,
 }: {
   me: Me
   tenants: Tenant[] | null
   currentId: string | undefined
   creating: boolean
+  inGuide: boolean
   onLogout: () => void
 }) {
   const { isMobile, setOpenMobile } = useSidebar()
@@ -365,6 +376,16 @@ function AppSidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarGroup className="mt-auto">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={inGuide} onClick={() => navigate('/guia')} tooltip="Guía de uso" className="h-9 text-muted-foreground">
+                <LifeBuoyIcon />
+                <span>Guía de uso</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
@@ -589,26 +610,35 @@ function TenantView({
             </div>
           </div>
           {inConfig && (
-            <div role="group" aria-label="Configuración" className="scrollbar-none -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-              <div className="inline-flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
-                {configTabs.map((t) => {
-                  const Icon = t.icon
-                  return (
-                    <a
-                      key={t.id}
-                      href={`#/t/${tenant.id}/${t.id}`}
-                      aria-current={tab === t.id ? 'page' : undefined}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[0.8rem] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-xs"
-                    >
-                      <Icon className="size-3.5" />
-                      {t.label}
-                      {t.id === 'conocimiento' && tenant.documentCount > 0 && (
-                        <span className="text-xs text-muted-foreground tabular-nums">{tenant.documentCount}</span>
-                      )}
-                    </a>
-                  )
-                })}
+            <div className="flex items-center gap-3">
+              <div role="group" aria-label="Configuración" className="scrollbar-none -mx-4 min-w-0 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+                <div className="inline-flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
+                  {configTabs.map((t) => {
+                    const Icon = t.icon
+                    return (
+                      <a
+                        key={t.id}
+                        href={`#/t/${tenant.id}/${t.id}`}
+                        aria-current={tab === t.id ? 'page' : undefined}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[0.8rem] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-xs"
+                      >
+                        <Icon className="size-3.5" />
+                        {t.label}
+                        {t.id === 'conocimiento' && tenant.documentCount > 0 && (
+                          <span className="text-xs text-muted-foreground tabular-nums">{tenant.documentCount}</span>
+                        )}
+                      </a>
+                    )
+                  })}
+                </div>
               </div>
+              <a
+                href={`#/guia/${tab}`}
+                className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-[0.8rem] text-muted-foreground transition-colors hover:text-foreground max-sm:hidden"
+              >
+                <LifeBuoyIcon className="size-3.5" />
+                ¿Cómo se llena?
+              </a>
             </div>
           )}
         </nav>
