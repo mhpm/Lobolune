@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeftIcon, BotIcon, CheckIcon, InboxIcon, MessageCircleIcon, SendIcon, UserRoundCheckIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { api, type ConversationStatus, type ConversationSummary, type Me, type Message, type Tenant } from '@/api'
 import { ErrorNotice, Notice, Segmented, formatDate, timeAgo } from '@/components/common'
 import { Badge } from '@/components/ui/badge'
@@ -9,13 +10,12 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-type Filter = ConversationStatus | 'all'
+type Filter = Exclude<ConversationStatus, 'Closed'> | 'all'
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'Escalated', label: 'Esperan a una persona' },
   { value: 'Open', label: 'Con el asistente' },
-  { value: 'Closed', label: 'Cerradas' },
-  { value: 'all', label: 'Todas' },
+  { value: 'all', label: 'Todas las activas' },
 ]
 
 const STATUS: Record<ConversationStatus, { label: string; className: string }> = {
@@ -24,7 +24,7 @@ const STATUS: Record<ConversationStatus, { label: string; className: string }> =
   Closed: { label: 'Cerrada', className: 'bg-muted text-muted-foreground' },
 }
 
-const CHANNEL_LABEL: Record<string, string> = {
+export const CHANNEL_LABEL: Record<string, string> = {
   whatsapp: 'WhatsApp',
   web: 'Chat del sitio',
   api: 'API',
@@ -33,13 +33,13 @@ const CHANNEL_LABEL: Record<string, string> = {
 
 const REFRESH_MS = 10000
 
-function contactOf(c: ConversationSummary) {
+export function contactOf(c: ConversationSummary) {
   if (c.channel === 'prueba') return 'Prueba desde el panel'
   if (c.channel === 'whatsapp') return c.contactName ? `${c.contactName}, +${c.externalUserId}` : `+${c.externalUserId}`
   return c.contactName ?? (c.externalUserId ? `Usuario ${c.externalUserId}` : 'Visitante')
 }
 
-function StatusBadge({ status }: { status: ConversationStatus }) {
+export function StatusBadge({ status }: { status: ConversationStatus }) {
   return (
     <Badge variant="secondary" className={cn('rounded-md font-medium', STATUS[status].className)}>
       {STATUS[status].label}
@@ -66,7 +66,7 @@ export function ConversationsTab({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [deliveryWarning, setDeliveryWarning] = useState<string | null>(null)
-  const bottom = useRef<HTMLDivElement>(null)
+  const thread = useRef<HTMLDivElement>(null)
   const lastCount = useRef(0)
 
   const membership = me.memberships.find((m) => m.tenantId === tenant.id)
@@ -114,9 +114,11 @@ export function ConversationsTab({
     return () => clearInterval(timer)
   }, [selected, loadThread])
 
-  // Baja al final solo cuando llegan mensajes nuevos, no en cada actualización.
+  // Baja al final solo cuando llegan mensajes nuevos, no en cada actualización. Mueve solo la caja de
+  // mensajes: scrollIntoView también desplazaría la página entera.
   useEffect(() => {
-    if (messages.length !== lastCount.current) bottom.current?.scrollIntoView({ block: 'end' })
+    const box = thread.current
+    if (box && messages.length !== lastCount.current) box.scrollTop = box.scrollHeight
     lastCount.current = messages.length
   }, [messages])
 
@@ -159,7 +161,12 @@ export function ConversationsTab({
     setBusy(true)
     try {
       await api.setStatus(tenant.id, selected.id, status)
-      setSelected({ ...selected, status })
+      if (status === 'Closed') {
+        toast.success('Conversación cerrada', { description: 'La encuentras en Historial.' })
+        back()
+      } else {
+        setSelected({ ...selected, status })
+      }
       await loadList()
       onChanged()
     } catch (err) {
@@ -281,31 +288,8 @@ export function ConversationsTab({
                 </div>
               </div>
 
-              <div className="flex flex-1 flex-col gap-3 overflow-y-auto bg-muted/25 p-4">
-                {messages.map((m, i) => {
-                  const mine = m.role !== 'user'
-                  const who = m.role === 'user' ? 'Cliente' : m.role === 'assistant' ? tenant.config.persona.assistantName : (m.authorName ?? 'Equipo')
-                  return (
-                    <div key={i} className={cn('flex max-w-[80%] flex-col gap-1', mine ? 'items-end self-end' : 'items-start self-start')}>
-                      <span className="flex items-center gap-1 px-1 text-[0.7rem] text-muted-foreground">
-                        {m.role === 'human' && <UserRoundCheckIcon className="size-3" />}
-                        {who}, {formatDate(m.createdAt)}
-                      </span>
-                      <div
-                        className={cn(
-                          'rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap',
-                          m.role === 'user' && 'rounded-bl-md border bg-card',
-                          m.role === 'assistant' && 'rounded-br-md bg-secondary',
-                          m.role === 'human' && 'rounded-br-md bg-primary text-primary-foreground',
-                        )}
-                      >
-                        {m.content}
-                      </div>
-                      {m.deliveryError && <span className="px-1 text-xs text-destructive">No se entregó: {m.deliveryError}</span>}
-                    </div>
-                  )
-                })}
-                <div ref={bottom} />
+              <div ref={thread} className="flex flex-1 flex-col gap-3 overflow-y-auto bg-muted/25 p-4">
+                <MessageList messages={messages} assistantName={tenant.config.persona.assistantName} />
               </div>
 
               {deliveryWarning && (
@@ -343,5 +327,35 @@ export function ConversationsTab({
         </div>
       </div>
     </div>
+  )
+}
+
+export function MessageList({ messages, assistantName }: { messages: Message[]; assistantName: string }) {
+  return (
+    <>
+      {messages.map((m, i) => {
+        const mine = m.role !== 'user'
+        const who = m.role === 'user' ? 'Cliente' : m.role === 'assistant' ? assistantName : (m.authorName ?? 'Equipo')
+        return (
+          <div key={i} className={cn('flex max-w-[80%] flex-col gap-1', mine ? 'items-end self-end' : 'items-start self-start')}>
+            <span className="flex items-center gap-1 px-1 text-[0.7rem] text-muted-foreground">
+              {m.role === 'human' && <UserRoundCheckIcon className="size-3" />}
+              {who}, {formatDate(m.createdAt)}
+            </span>
+            <div
+              className={cn(
+                'rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap',
+                m.role === 'user' && 'rounded-bl-md border bg-card',
+                m.role === 'assistant' && 'rounded-br-md bg-secondary',
+                m.role === 'human' && 'rounded-br-md bg-primary text-primary-foreground',
+              )}
+            >
+              {m.content}
+            </div>
+            {m.deliveryError && <span className="px-1 text-xs text-destructive">No se entregó: {m.deliveryError}</span>}
+          </div>
+        )
+      })}
+    </>
   )
 }

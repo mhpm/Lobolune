@@ -315,11 +315,11 @@ public static partial class AdminEndpoints
 
         scoped.MapGet("/conversations", async (ConversationStatus? status, AppDbContext db, CancellationToken ct) =>
         {
+            // Sin filtro: solo las activas. Las cerradas viven en el historial (/history).
             var query = db.Conversations.AsNoTracking();
-            if (status is not null)
-            {
-                query = query.Where(c => c.Status == status);
-            }
+            query = status is not null
+                ? query.Where(c => c.Status == status)
+                : query.Where(c => c.Status != ConversationStatus.Closed);
 
             return await query
                 .OrderByDescending(c => c.UpdatedAt)
@@ -407,12 +407,13 @@ public static partial class AdminEndpoints
         }).RequireTenantAdmin();
 
         scoped.MapTeamEndpoints();
+        scoped.MapHistoryEndpoints();
         scoped.MapChannelAdminEndpoints();
 
         return app;
     }
 
-    private static readonly System.Linq.Expressions.Expression<Func<Conversation, ConversationSummary>> SummaryProjection = c =>
+    internal static readonly System.Linq.Expressions.Expression<Func<Conversation, ConversationSummary>> SummaryProjection = c =>
         new ConversationSummary(
             c.Id,
             c.Channel,

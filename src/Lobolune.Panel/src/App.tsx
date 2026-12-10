@@ -6,6 +6,8 @@ import {
   LogOutIcon,
   MessageCircleIcon,
   MessagesSquareIcon,
+  Settings2Icon,
+  ArchiveIcon,
   MoreHorizontalIcon,
   PaletteIcon,
   PauseIcon,
@@ -62,21 +64,27 @@ import { readiness, readinessFraction } from '@/readiness'
 import { AppearanceTab } from '@/tabs/AppearanceTab'
 import { BehaviorTab } from '@/tabs/BehaviorTab'
 import { ConversationsTab } from '@/tabs/ConversationsTab'
+import { HistoryTab } from '@/tabs/HistoryTab'
 import { IntegrationTab } from '@/tabs/IntegrationTab'
 import { KnowledgeTab } from '@/tabs/KnowledgeTab'
 import { TeamTab } from '@/tabs/TeamTab'
 import { ToolsTab } from '@/tabs/ToolsTab'
 import { useConfigDraft } from '@/useConfigDraft'
 
+// Dos grupos: el día a día con los clientes (atención) y cómo funciona el asistente (configuración).
+// Las rutas no cambian (#/t/<empresa>/<id>), así que los enlaces de los correos siguen sirviendo.
 const TABS = [
-  { id: 'conversaciones', label: 'Conversaciones', icon: MessagesSquareIcon, adminOnly: false },
-  { id: 'conocimiento', label: 'Conocimiento', icon: BookOpenIcon, adminOnly: true },
-  { id: 'comportamiento', label: 'Comportamiento', icon: SlidersHorizontalIcon, adminOnly: true },
-  { id: 'acciones', label: 'Acciones', icon: ZapIcon, adminOnly: true },
-  { id: 'apariencia', label: 'Apariencia', icon: PaletteIcon, adminOnly: true },
-  { id: 'integracion', label: 'Canales', icon: PlugIcon, adminOnly: true },
-  { id: 'equipo', label: 'Equipo', icon: UsersIcon, adminOnly: true },
+  { id: 'conversaciones', label: 'Conversaciones', icon: MessagesSquareIcon, adminOnly: false, group: 'atencion' },
+  { id: 'historial', label: 'Historial', icon: ArchiveIcon, adminOnly: false, group: 'atencion' },
+  { id: 'conocimiento', label: 'Conocimiento', icon: BookOpenIcon, adminOnly: true, group: 'config' },
+  { id: 'comportamiento', label: 'Comportamiento', icon: SlidersHorizontalIcon, adminOnly: true, group: 'config' },
+  { id: 'acciones', label: 'Acciones', icon: ZapIcon, adminOnly: true, group: 'config' },
+  { id: 'apariencia', label: 'Apariencia', icon: PaletteIcon, adminOnly: true, group: 'config' },
+  { id: 'integracion', label: 'Canales', icon: PlugIcon, adminOnly: true, group: 'config' },
+  { id: 'equipo', label: 'Equipo', icon: UsersIcon, adminOnly: true, group: 'config' },
 ] as const
+
+type Tab = (typeof TABS)[number]
 
 type TabId = (typeof TABS)[number]['id']
 
@@ -213,6 +221,12 @@ function Panel() {
                 {currentTab && (
                   <>
                     <span className="text-muted-foreground/60">/</span>
+                    {currentTab.group === 'config' && (
+                      <>
+                        <span className="truncate text-muted-foreground max-sm:hidden">Configuración</span>
+                        <span className="text-muted-foreground/60 max-sm:hidden">/</span>
+                      </>
+                    )}
                     <span className="truncate font-medium">{currentTab.label}</span>
                   </>
                 )}
@@ -407,6 +421,15 @@ function TenantView({
   // Por defecto: si hay gente esperando o es agente, la bandeja; si no, el conocimiento.
   const fallback: TabId = !isAdmin || tenant.escalatedCount > 0 ? 'conversaciones' : 'conocimiento'
   const tab = requestedTab && tabs.some((t) => t.id === requestedTab) ? requestedTab : fallback
+  const configTabs = tabs.filter((t) => t.group === 'config')
+  const inConfig = configTabs.some((t) => t.id === tab)
+  // Arriba: las de atención y una sola entrada "Configuración" que abre su primera sección.
+  const primary: { key: string; target: TabId; label: string; icon: Tab['icon']; active: boolean }[] = [
+    ...tabs.filter((t) => t.group === 'atencion').map((t) => ({ key: t.id, target: t.id, label: t.label, icon: t.icon, active: tab === t.id })),
+    ...(configTabs.length > 0
+      ? [{ key: 'config', target: configTabs[0].id, label: 'Configuración', icon: Settings2Icon, active: inConfig }]
+      : []),
+  ]
 
   const draft = useConfigDraft(tenant, onSaved)
   const [testing, setTesting] = useState(false)
@@ -536,41 +559,64 @@ function TenantView({
       )}
 
       {tabs.length > 1 && (
-        <nav aria-label="Secciones" className="scrollbar-none -mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
-          <div className="flex gap-1">
-            {tabs.map((t) => {
-              const Icon = t.icon
-              const active = tab === t.id
-              return (
-                <a
-                  key={t.id}
-                  href={`#/t/${tenant.id}/${t.id}`}
-                  aria-current={active ? 'page' : undefined}
-                  className={cn(
-                    'relative inline-flex h-10 shrink-0 items-center gap-2 px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground',
-                    'after:absolute after:inset-x-1.5 after:-bottom-px after:h-0.5 after:rounded-full',
-                    active && 'text-foreground after:bg-primary',
-                  )}
-                >
-                  <Icon className="size-4" />
-                  {t.label}
-                  {t.id === 'conocimiento' && tenant.documentCount > 0 && (
-                    <span className="text-xs text-muted-foreground tabular-nums">{tenant.documentCount}</span>
-                  )}
-                  {t.id === 'conversaciones' && tenant.escalatedCount > 0 && (
-                    <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 tabular-nums">
-                      {tenant.escalatedCount}
-                    </span>
-                  )}
-                </a>
-              )
-            })}
+        <nav aria-label="Secciones" className="flex flex-col gap-3">
+          <div className="scrollbar-none -mx-4 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
+            <div className="flex gap-1">
+              {primary.map((t) => {
+                const Icon = t.icon
+                return (
+                  <a
+                    key={t.key}
+                    href={`#/t/${tenant.id}/${t.target}`}
+                    aria-current={t.active ? 'page' : undefined}
+                    className={cn(
+                      'relative inline-flex h-10 shrink-0 items-center gap-2 px-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground',
+                      'after:absolute after:inset-x-1.5 after:-bottom-px after:h-0.5 after:rounded-full',
+                      t.active && 'text-foreground after:bg-primary',
+                      t.key === 'config' && 'ml-auto',
+                    )}
+                  >
+                    <Icon className="size-4" />
+                    {t.label}
+                    {t.key === 'conversaciones' && tenant.escalatedCount > 0 && (
+                      <span className="rounded-full bg-amber-100 px-1.5 text-xs font-semibold text-amber-800 tabular-nums dark:bg-amber-950/60 dark:text-amber-300">
+                        {tenant.escalatedCount}
+                      </span>
+                    )}
+                  </a>
+                )
+              })}
+            </div>
           </div>
+          {inConfig && (
+            <div role="group" aria-label="Configuración" className="scrollbar-none -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+              <div className="inline-flex shrink-0 gap-0.5 rounded-lg bg-muted p-0.5">
+                {configTabs.map((t) => {
+                  const Icon = t.icon
+                  return (
+                    <a
+                      key={t.id}
+                      href={`#/t/${tenant.id}/${t.id}`}
+                      aria-current={tab === t.id ? 'page' : undefined}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[0.8rem] font-medium whitespace-nowrap text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-xs"
+                    >
+                      <Icon className="size-3.5" />
+                      {t.label}
+                      {t.id === 'conocimiento' && tenant.documentCount > 0 && (
+                        <span className="text-xs text-muted-foreground tabular-nums">{tenant.documentCount}</span>
+                      )}
+                    </a>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </nav>
       )}
 
       <div className="flex flex-col gap-5">
         {tab === 'conversaciones' && <ConversationsTab tenant={tenant} me={me} conversationId={conversationId} onChanged={onChanged} />}
+        {tab === 'historial' && <HistoryTab tenant={tenant} isAdmin={isAdmin} />}
         {tab === 'conocimiento' && <KnowledgeTab tenant={tenant} onChanged={onChanged} />}
         {tab === 'comportamiento' && <BehaviorTab draft={draft} />}
         {tab === 'acciones' && <ToolsTab tenant={tenant} draft={draft} onChanged={onChanged} />}

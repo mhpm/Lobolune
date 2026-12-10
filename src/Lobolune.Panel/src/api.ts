@@ -128,6 +128,21 @@ export interface ConversationSummary {
   lastMessage: string | null
 }
 
+export interface HistoryPage {
+  items: ConversationSummary[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export interface HistoryQuery {
+  q?: string
+  channel?: string
+  from?: string
+  to?: string
+  page?: number
+}
+
 export interface Message {
   role: 'user' | 'assistant' | 'human'
   content: string
@@ -256,6 +271,15 @@ export const api = {
     request<ConversationSummary[]>(`${t(id)}/conversations${status ? `?status=${status}` : ''}`),
   conversation: (id: string, conversationId: string) =>
     request<ConversationSummary>(`${t(id)}/conversations/${conversationId}`),
+  history: (id: string, query: HistoryQuery) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, String(value))
+    return request<HistoryPage>(`${t(id)}/history?${params}`)
+  },
+  deleteConversation: (id: string, conversationId: string) =>
+    request<void>(`${t(id)}/history/${conversationId}`, { method: 'DELETE' }),
+  deleteConversations: (id: string, ids: string[]) =>
+    request<{ deleted: number }>(`${t(id)}/history/delete`, { method: 'POST', body: json({ ids }) }),
   messages: (id: string, conversationId: string) =>
     request<Message[]>(`${t(id)}/conversations/${conversationId}/messages`),
   setStatus: (id: string, conversationId: string, status: ConversationStatus) =>
