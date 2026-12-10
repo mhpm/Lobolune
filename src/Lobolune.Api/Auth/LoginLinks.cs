@@ -13,6 +13,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
 {
     public static readonly TimeSpan LoginLifetime = TimeSpan.FromMinutes(20);
     public static readonly TimeSpan InviteLifetime = TimeSpan.FromDays(3);
+    public static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromMinutes(30);
 
     /// <summary>Devuelve el enlace (para mostrarlo en Development). El correo se envía en segundo plano.</summary>
     public async Task<string> SendLoginAsync(User user, CancellationToken ct)
@@ -56,6 +57,39 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
         return link;
     }
 
+    public async Task<string> SendPasswordResetAsync(User user, CancellationToken ct)
+    {
+        var token = await CreateTokenAsync(user, PasswordResetLifetime, LoginTokenPurpose.PasswordReset, ct);
+        var link = platform.Value.PanelUrl($"restablecer/{token}");
+        await email.SendAsync(new EmailMessage(
+            user.Email,
+            "Restablece tu contraseña de Lobolune",
+            $"""
+            Hola{Greeting(user)}:
+
+            Elige una contraseña nueva con este enlace. Vence en {PasswordResetLifetime.TotalMinutes:0} minutos y solo sirve una vez.
+
+            {link}
+
+            Si no lo pediste, ignora este correo.
+            """), ct);
+        return link;
+    }
+
+    /// <summary>
+    /// Busca, sin consumirlo, a quien pertenece un enlace vigente de ese propósito. null si no vale.
+    /// Sirve para validar antes de gastar el enlace.
+    /// </summary>
+    public async Task<User?> FindUserForTokenAsync(string token, LoginTokenPurpose purpose, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var hash = ApiKeys.Hash(token ?? "");
+        return await db.LoginTokens
+            .Where(t => t.TokenHash == hash && t.Purpose == purpose && t.UsedAt == null && t.ExpiresAt > now)
+            .Join(db.Users, t => t.UserId, u => u.Id, (t, u) => u)
+            .FirstOrDefaultAsync(ct);
+    }
+
     /// <summary>
     /// Consume un enlace de forma atómica: solo si el hash existe, el propósito está permitido, no se usó y no venció.
     /// Dos canjes simultáneos del mismo enlace no pueden ganar los dos. Un enlace rechazado queda sin consumir.
@@ -80,6 +114,15 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
 
     private async Task<string> CreateAsync(User user, TimeSpan lifetime, LoginTokenPurpose purpose, CancellationToken ct)
     {
+        var token = await CreateTokenAsync(user, lifetime, purpose, ct);
+
+        // En el fragmento (#) el token no viaja al servidor ni queda en logs de proxies.
+        // El panel lo canjea con POST: los antivirus de correo que abren enlaces no lo consumen.
+        return platform.Value.PanelUrl($"acceder/{token}");
+    }
+
+    private async Task<string> CreateTokenAsync(User user, TimeSpan lifetime, LoginTokenPurpose purpose, CancellationToken ct)
+    {
         var token = ApiKeys.RandomToken(32);
         db.LoginTokens.Add(new LoginToken
         {
@@ -89,10 +132,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
             ExpiresAt = time.GetUtcNow().Add(lifetime),
         });
         await db.SaveChangesAsync(ct);
-
-        // En el fragmento (#) el token no viaja al servidor ni queda en logs de proxies.
-        // El panel lo canjea con POST: los antivirus de correo que abren enlaces no lo consumen.
-        return platform.Value.PanelUrl($"acceder/{token}");
+        return token;
     }
 
     private static string Greeting(User user) => string.IsNullOrWhiteSpace(user.Name) ? "" : $" {user.Name}";

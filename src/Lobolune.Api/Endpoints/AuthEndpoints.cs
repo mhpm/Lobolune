@@ -13,6 +13,9 @@ public static class AuthEndpoints
     private const string LockedMessage = "Demasiados intentos. Espera 15 minutos o usa '¿Olvidaste tu contraseña?'.";
     private const string GenericSent = "Si el correo tiene acceso a Lobolune, te enviamos un enlace para entrar.";
 
+    private const string GenericResetSent = "Si el correo tiene acceso a Lobolune, te enviamos un enlace para elegir una contraseña nueva.";
+    private const string ResetLinkInvalid = "El enlace venció o ya se usó. Pide uno nuevo.";
+
     public static IEndpointRouteBuilder MapAuthApi(this IEndpointRouteBuilder app)
     {
         var auth = app.MapGroup("/auth");
@@ -138,6 +141,68 @@ public static class AuthEndpoints
             await sessions.RevokeAllAsync(user.Id, UserSessions.CurrentTokenHash(http), ct);
             return Results.NoContent();
         }).AddEndpointFilter<AdminAuthFilter>();
+
+        auth.MapPost("/password-reset", async (
+            PasswordResetRequest request,
+            AppDbContext db,
+            LoginLinks links,
+            UserSessions sessions,
+            IHostEnvironment environment,
+            ILogger<LoginLinks> logger,
+            CancellationToken ct) =>
+        {
+            var email = NormalizeEmail(request.Email);
+            if (email is null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["email"] = ["Escribe un correo válido."] });
+            }
+
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+            if (user is null || !await sessions.HasAccessAsync(user, ct))
+            {
+                logger.LogInformation("Restablecer contraseña pedido para un correo sin acceso.");
+                return Results.Ok(new LoginLinkResponse(GenericResetSent));
+            }
+
+            var link = await links.SendPasswordResetAsync(user, ct);
+            return Results.Ok(new LoginLinkResponse(GenericResetSent, environment.IsDevelopment() ? link : null));
+        }).RequireRateLimiting(RateLimitPolicies.Auth);
+
+        auth.MapPost("/password-reset/confirm", async (
+            PasswordResetConfirmRequest request,
+            HttpContext http,
+            AppDbContext db,
+            LoginLinks links,
+            Passwords passwords,
+            UserSessions sessions,
+            CancellationToken ct) =>
+        {
+            // Se mira el enlace sin gastarlo: una contraseña rechazada por la política no debe quemarlo.
+            var owner = await links.FindUserForTokenAsync(request.Token, LoginTokenPurpose.PasswordReset, ct);
+            if (owner is null)
+            {
+                return Results.Problem(ResetLinkInvalid, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var error = Passwords.Validate(request.Password, owner.Email);
+            if (error is not null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["password"] = [error] });
+            }
+
+            var redeemed = await links.RedeemAsync(request.Token, ct, LoginTokenPurpose.PasswordReset);
+            if (redeemed is null || !await sessions.HasAccessAsync(redeemed.Value.User, ct))
+            {
+                return Results.Problem(ResetLinkInvalid, statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            var user = redeemed.Value.User;
+            passwords.Set(user, request.Password);
+            await db.SaveChangesAsync(ct);
+            await sessions.RevokeAllAsync(user.Id, null, ct);
+            await sessions.StartAsync(http, user, ct);
+            return Results.NoContent();
+        }).RequireRateLimiting(RateLimitPolicies.Auth);
 
         auth.MapGet("/me", async (AdminPrincipal principal, AppDbContext db, CancellationToken ct) =>
         {

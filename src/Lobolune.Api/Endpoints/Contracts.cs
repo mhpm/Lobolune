@@ -96,6 +96,10 @@ public sealed record LoginLinkResponse(string Message, string? DevLink = null);
 
 public sealed record VerifyLoginRequest(string Token);
 
+public sealed record PasswordResetRequest(string Email);
+
+public sealed record PasswordResetConfirmRequest(string Token, string Password);
+
 public sealed record PasswordLoginRequest(string Email, string Password);
 
 /// <param name="CurrentPassword">Obligatoria si la cuenta ya tiene contraseña.</param>
