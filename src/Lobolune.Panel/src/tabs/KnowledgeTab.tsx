@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2Icon, CircleAlertIcon, EyeIcon, FileTextIcon, Loader2Icon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { CheckCircle2Icon, CircleAlertIcon, EyeIcon, FileTextIcon, Loader2Icon, PencilIcon, Trash2Icon, UploadIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { api, type KnowledgeDocument, type KnowledgeDocumentDetail, type Tenant } from '@/api'
 import { EmptyState, ErrorNotice, Field, Loading, Section, formatDate } from '@/components/common'
 import { useConfirm } from '@/components/confirm'
@@ -218,19 +219,107 @@ export function KnowledgeTab({ tenant, onChanged }: { tenant: Tenant; onChanged:
           <SheetHeader className="border-b pr-12">
             <SheetTitle className="truncate">{viewing?.document.title}</SheetTitle>
             <SheetDescription>
-              Así quedó el texto que el asistente puede consultar. Si algo se leyó mal, corrige el archivo y vuelve a subirlo.
+              Así quedó el texto que el asistente puede consultar. Si algo se leyó mal, corrígelo aquí mismo con el lápiz de cada fragmento.
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
             {viewing?.chunks.map((chunk) => (
-              <div key={chunk.index} className="rounded-lg border bg-muted/30 p-3">
-                <span className="text-xs font-medium text-muted-foreground">Fragmento {chunk.index + 1}</span>
-                <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap">{chunk.content}</p>
-              </div>
+              <ChunkCard
+                key={`${viewing.document.id}-${chunk.index}`}
+                chunk={chunk}
+                onSave={async (content) => {
+                  const saved = await api.updateChunk(tenant.id, viewing.document.id, chunk.index, content)
+                  setViewing((v) => v && { ...v, chunks: v.chunks.map((c) => (c.index === saved.index ? saved : c)) })
+                  toast.success(`Fragmento ${chunk.index + 1} actualizado`, { description: 'El asistente ya usa el texto corregido.' })
+                }}
+              />
             ))}
           </div>
         </SheetContent>
       </Sheet>
     </>
+  )
+}
+
+const MAX_CHUNK_CHARS = 4000
+
+/** Un fragmento del visor. Con el lápiz se corrige ahí mismo; al guardar se recalcula su búsqueda. */
+function ChunkCard({ chunk, onSave }: { chunk: { index: number; content: string }; onSave: (content: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(chunk.content)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<unknown>(null)
+  const trimmed = text.trim()
+  const unchanged = trimmed === chunk.content.trim()
+  const tooLong = trimmed.length > MAX_CHUNK_CHARS
+
+  function start() {
+    setText(chunk.content)
+    setError(null)
+    setEditing(true)
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault()
+    if (!trimmed || unchanged || tooLong) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(trimmed)
+      setEditing(false)
+    } catch (err) {
+      setError(err)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className={cn('rounded-lg border bg-muted/30 p-3 transition-colors', editing && 'border-ring/60 bg-card')}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">Fragmento {chunk.index + 1}</span>
+        {!editing && (
+          <Button variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={start} aria-label={`Editar fragmento ${chunk.index + 1}`}>
+            <PencilIcon />
+          </Button>
+        )}
+      </div>
+      {editing ? (
+        <form onSubmit={save} className="mt-2 flex flex-col gap-2">
+          <Textarea
+            autoFocus
+            value={text}
+            rows={Math.min(16, Math.max(5, text.split('\n').length + 1))}
+            aria-label={`Texto del fragmento ${chunk.index + 1}`}
+            className="text-sm leading-relaxed"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(false)
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault()
+                e.currentTarget.form?.requestSubmit()
+              }
+            }}
+          />
+          <ErrorNotice error={error} />
+          <div className="flex items-center justify-between gap-2">
+            <span className={cn('text-xs tabular-nums', tooLong ? 'text-destructive' : 'text-muted-foreground')}>
+              {trimmed.length.toLocaleString('es')} / {MAX_CHUNK_CHARS.toLocaleString('es')}
+            </span>
+            <div className="flex gap-1.5">
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => setEditing(false)}>
+                Cancelar
+              </Button>
+              <Button size="sm" disabled={saving || !trimmed || unchanged || tooLong}>
+                {saving && <Loader2Icon className="animate-spin" />}
+                {saving ? 'Guardando…' : 'Guardar'}
+              </Button>
+            </div>
+          </div>
+        </form>
+      ) : (
+        <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-wrap">{chunk.content}</p>
+      )}
+    </div>
   )
 }

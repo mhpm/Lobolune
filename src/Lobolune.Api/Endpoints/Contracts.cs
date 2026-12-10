@@ -62,6 +62,8 @@ public sealed record IngestKnowledgeRequest(string Title, string Content, string
 
 public sealed record KnowledgeChunkDto(int Index, string Content);
 
+public sealed record UpdateChunkRequest(string? Content);
+
 public sealed record KnowledgeDocumentDetail(KnowledgeDocument Document, IReadOnlyList<KnowledgeChunkDto> Chunks);
 
 public sealed record ConversationSummary(

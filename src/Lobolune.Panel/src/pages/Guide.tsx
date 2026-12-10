@@ -563,7 +563,7 @@ function Knowledge() {
 
       <Tip>
         ¿Cambió una política? Borra el documento viejo de la lista <strong>Lo que sabe el asistente</strong> y sube el nuevo. Así Luna nunca
-        mezcla información vieja con la actual. Con el ojo de cada documento puedes ver los fragmentos en que se dividió.
+        mezcla información vieja con la actual. Para un detalle (una palabra mal leída de un PDF, un precio que cambió), abre el documento con el ojo y corrige el fragmento ahí mismo con el lápiz: el asistente usa el texto nuevo desde ese momento.
       </Tip>
     </GuideSection>
   )

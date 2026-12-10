@@ -25,6 +25,9 @@ public interface IKnowledgeBase
     Task<IReadOnlyList<KnowledgeSnippet>> SearchAsync(string query, int top, CancellationToken cancellationToken);
 
     Task<KnowledgeDocument> IngestAsync(string title, string content, string? source, CancellationToken cancellationToken);
+
+    /// <summary>Reemplaza el texto de un fragmento y recalcula su embedding. false si no existe.</summary>
+    Task<bool> UpdateChunkAsync(Guid documentId, int index, string content, CancellationToken cancellationToken);
 }
 
 /// <summary>Convierte las <see cref="ToolDefinition"/> del tenant en herramientas que el modelo puede llamar.</summary>

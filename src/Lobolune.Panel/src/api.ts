@@ -257,6 +257,11 @@ export const api = {
   documents: (id: string) => request<KnowledgeDocument[]>(`${t(id)}/knowledge`),
   document: (id: string, documentId: string) =>
     request<KnowledgeDocumentDetail>(`${t(id)}/knowledge/${documentId}`),
+  updateChunk: (id: string, documentId: string, index: number, content: string) =>
+    request<{ index: number; content: string }>(`${t(id)}/knowledge/${documentId}/chunks/${index}`, {
+      method: 'PUT',
+      body: json({ content }),
+    }),
   addText: (id: string, title: string, content: string) =>
     request<KnowledgeDocument>(`${t(id)}/knowledge`, { method: 'POST', body: json({ title, content }) }),
   uploadFile: (id: string, file: File) => {

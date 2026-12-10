@@ -107,6 +107,26 @@ public sealed class PgVectorKnowledgeBase(
         return document;
     }
 
+    public async Task<bool> UpdateChunkAsync(Guid documentId, int index, string content, CancellationToken cancellationToken)
+    {
+        var chunk = await db.KnowledgeChunks
+            .Include(c => c.Document)
+            .FirstOrDefaultAsync(c => c.DocumentId == documentId && c.Index == index, cancellationToken);
+        if (chunk is null)
+        {
+            return false;
+        }
+
+        // Mismo texto embebido que al cargar (título + fragmento), para que la búsqueda lo trate igual.
+        var vector = await embeddings.GenerateVectorAsync($"{chunk.Document!.Title}\n\n{content}", cancellationToken: cancellationToken);
+        chunk.Content = content;
+        chunk.Embedding = ToVector(vector);
+        await db.SaveChangesAsync(cancellationToken);
+
+        logger.LogInformation("Tenant {Tenant}: fragmento {Index} de '{Title}' editado", tenantContext.Tenant?.Slug, index + 1, chunk.Document.Title);
+        return true;
+    }
+
     private static Vector ToVector(ReadOnlyMemory<float> values) =>
         values.Length == KnowledgeChunk.EmbeddingDimensions
             ? new Vector(values)

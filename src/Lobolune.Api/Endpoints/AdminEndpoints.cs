@@ -305,6 +305,28 @@ public static partial class AdminEndpoints
             return Results.Ok(new KnowledgeDocumentDetail(document, chunks));
         }).RequireTenantAdmin();
 
+        // Corregir a mano un fragmento (ej. texto mal leído de un PDF). Se recalcula su embedding.
+        scoped.MapPut("/knowledge/{documentId:guid}/chunks/{index:int}", async (
+            Guid documentId,
+            int index,
+            UpdateChunkRequest request,
+            IKnowledgeBase knowledge,
+            CancellationToken ct) =>
+        {
+            var content = request.Content?.Trim() ?? "";
+            if (content.Length == 0 || content.Length > MaxChunkChars)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["content"] = [$"El fragmento debe tener entre 1 y {MaxChunkChars} caracteres."],
+                });
+            }
+
+            return await knowledge.UpdateChunkAsync(documentId, index, content, ct)
+                ? Results.Ok(new KnowledgeChunkDto(index, content))
+                : Results.NotFound();
+        }).RequireTenantAdmin();
+
         scoped.MapDelete("/knowledge/{documentId:guid}", async (Guid documentId, AppDbContext db, CancellationToken ct) =>
         {
             var deleted = await db.KnowledgeDocuments.Where(d => d.Id == documentId).ExecuteDeleteAsync(ct);
@@ -426,6 +448,9 @@ public static partial class AdminEndpoints
             c.Messages.OrderByDescending(m => m.CreatedAt).Select(m => m.Content).FirstOrDefault());
 
     private const long MaxUploadBytes = 10 * 1024 * 1024;
+
+    /// <summary>Al cargar se corta en ~1200; se deja margen para que una corrección pueda crecer.</summary>
+    private const int MaxChunkChars = 4000;
 
     private static async Task<IResult> Ingest(IKnowledgeBase knowledge, string title, string content, string? source, CancellationToken ct)
     {
