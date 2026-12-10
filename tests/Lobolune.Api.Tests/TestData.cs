@@ -1,3 +1,4 @@
+using Lobolune.Api.Auth;
 using Lobolune.Core.Domain;
 using Lobolune.Infrastructure.Persistence;
 using Lobolune.Infrastructure.Tenancy;
@@ -11,7 +12,7 @@ public static class TestData
 
     /// <summary>
     /// Crea un usuario y, si <paramref name="withMembership"/>, una empresa mínima donde es Agent.
-    /// <paramref name="password"/> se aplica con <c>Passwords</c> a partir de la Task 4; hasta entonces no se usa.
+    /// <paramref name="password"/>, si se da, se guarda con <c>Passwords</c>.
     /// </summary>
     public static async Task<User> CreateUserAsync(
         IServiceProvider sp, string email, bool withMembership = true, string? password = null, bool platformAdmin = false)
@@ -20,6 +21,11 @@ public static class TestData
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         var user = new User { Email = email.ToLowerInvariant(), IsPlatformAdmin = platformAdmin };
+        if (password is not null)
+        {
+            sp.GetRequiredService<Passwords>().Set(user, password);
+        }
+
         db.Users.Add(user);
 
         if (withMembership)

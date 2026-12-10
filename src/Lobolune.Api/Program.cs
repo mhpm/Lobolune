@@ -17,6 +17,7 @@ builder.Services.AddScoped<HumanReplyService>();
 builder.Services.AddScoped<AdminPrincipal>();
 builder.Services.AddScoped<LoginLinks>();
 builder.Services.AddScoped<UserSessions>();
+builder.Services.AddSingleton<Passwords>();
 builder.Services.AddSingleton<InboundMessageQueue>();
 builder.Services.AddHostedService<InboundMessageWorker>();
 if (builder.Environment.IsDevelopment())

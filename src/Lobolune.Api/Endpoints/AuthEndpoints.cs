@@ -9,6 +9,8 @@ namespace Lobolune.Api.Endpoints;
 /// <summary>Acceso al panel sin contraseñas: enlace de un solo uso por correo y cookie de sesión.</summary>
 public static class AuthEndpoints
 {
+    private const string WrongCredentials = "Correo o contraseña incorrectos.";
+    private const string LockedMessage = "Demasiados intentos. Espera unos minutos o entra con un enlace a tu correo.";
     private const string GenericSent = "Si el correo tiene acceso a Lobolune, te enviamos un enlace para entrar.";
 
     public static IEndpointRouteBuilder MapAuthApi(this IEndpointRouteBuilder app)
@@ -60,6 +62,82 @@ public static class AuthEndpoints
             await sessions.StartAsync(http, user, ct);
             return Results.Ok(new VerifyLoginResponse(login.Purpose));
         }).RequireRateLimiting(RateLimitPolicies.Auth);
+
+        auth.MapPost("/password-login", async (
+            PasswordLoginRequest request,
+            HttpContext http,
+            AppDbContext db,
+            Passwords passwords,
+            UserSessions sessions,
+            CancellationToken ct) =>
+        {
+            var email = NormalizeEmail(request.Email);
+            var user = email is null ? null : await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
+
+            // Sin acceso se trata como si no existiera: misma respuesta y mismo trabajo que con una contraseña mala.
+            if (user is not null && !await sessions.HasAccessAsync(user, ct))
+            {
+                user = null;
+            }
+
+            var check = passwords.Check(user, request.Password ?? "");
+            if (user is not null)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+
+            switch (check)
+            {
+                case PasswordCheck.Ok:
+                    await sessions.StartAsync(http, user!, ct);
+                    return Results.NoContent();
+                case PasswordCheck.LockedOut:
+                    return Results.Problem(LockedMessage, statusCode: StatusCodes.Status400BadRequest);
+                default:
+                    return Results.Problem(WrongCredentials, statusCode: StatusCodes.Status400BadRequest);
+            }
+        }).RequireRateLimiting(RateLimitPolicies.Auth);
+
+        auth.MapPost("/password", async (
+            ChangePasswordRequest request,
+            HttpContext http,
+            AdminPrincipal principal,
+            AppDbContext db,
+            Passwords passwords,
+            UserSessions sessions,
+            CancellationToken ct) =>
+        {
+            if (principal.User is null)
+            {
+                return Results.Problem(
+                    "Esta acción necesita entrar con tu correo, no con la clave de administración.",
+                    statusCode: StatusCodes.Status400BadRequest);
+            }
+
+            // El usuario del principal viene sin seguimiento: se carga el de la base para guardar los cambios.
+            var user = await db.Users.FirstAsync(u => u.Id == principal.User.Id, ct);
+
+            if (user.PasswordHash is not null)
+            {
+                // No pasa por Check: equivocarse aquí no cuenta para el bloqueo de entrar.
+                var verified = !string.IsNullOrEmpty(request.CurrentPassword) && passwords.Matches(user, request.CurrentPassword);
+                if (!verified)
+                {
+                    return Results.Problem("La contraseña actual no es correcta.", statusCode: StatusCodes.Status400BadRequest);
+                }
+            }
+
+            var error = Passwords.Validate(request.Password, user.Email);
+            if (error is not null)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["password"] = [error] });
+            }
+
+            passwords.Set(user, request.Password);
+            await db.SaveChangesAsync(ct);
+            await sessions.RevokeAllAsync(user.Id, UserSessions.CurrentTokenHash(http), ct);
+            return Results.NoContent();
+        }).AddEndpointFilter<AdminAuthFilter>();
 
         auth.MapGet("/me", async (AdminPrincipal principal, AppDbContext db, CancellationToken ct) =>
         {

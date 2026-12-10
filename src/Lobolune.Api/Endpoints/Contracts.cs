@@ -96,6 +96,11 @@ public sealed record LoginLinkResponse(string Message, string? DevLink = null);
 
 public sealed record VerifyLoginRequest(string Token);
 
+public sealed record PasswordLoginRequest(string Email, string Password);
+
+/// <param name="CurrentPassword">Obligatoria si la cuenta ya tiene contraseña.</param>
+public sealed record ChangePasswordRequest(string? CurrentPassword, string Password);
+
 /// <param name="Purpose">Login o Invite: el panel pide crear contraseña tras una invitación.</param>
 public sealed record VerifyLoginResponse(LoginTokenPurpose Purpose);
 
