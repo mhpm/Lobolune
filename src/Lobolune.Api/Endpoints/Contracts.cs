@@ -96,6 +96,9 @@ public sealed record LoginLinkResponse(string Message, string? DevLink = null);
 
 public sealed record VerifyLoginRequest(string Token);
 
+/// <param name="Purpose">Login o Invite: el panel pide crear contraseña tras una invitación.</param>
+public sealed record VerifyLoginResponse(LoginTokenPurpose Purpose);
+
 public sealed record MeResponse(MeUser? User, bool IsPlatformAdmin, IReadOnlyList<MeMembership> Memberships);
 
 public sealed record MeUser(Guid Id, string Email, string Name);

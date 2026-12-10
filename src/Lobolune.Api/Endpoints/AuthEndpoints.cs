@@ -19,6 +19,7 @@ public static class AuthEndpoints
             LoginLinkRequest request,
             AppDbContext db,
             LoginLinks links,
+            UserSessions sessions,
             IHostEnvironment environment,
             ILogger<LoginLinks> logger,
             CancellationToken ct) =>
@@ -30,8 +31,7 @@ public static class AuthEndpoints
             }
 
             var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email, ct);
-            var hasAccess = user is not null
-                && (user.IsPlatformAdmin || await db.TenantMembers.AnyAsync(m => m.UserId == user.Id, ct));
+            var hasAccess = user is not null && await sessions.HasAccessAsync(user, ct);
 
             // La misma respuesta exista o no el correo: no se puede averiguar quién tiene cuenta.
             if (!hasAccess)
@@ -44,37 +44,19 @@ public static class AuthEndpoints
             return Results.Ok(new LoginLinkResponse(GenericSent, environment.IsDevelopment() ? link : null));
         }).RequireRateLimiting(RateLimitPolicies.Auth);
 
-        auth.MapPost("/verify", async (VerifyLoginRequest request, HttpContext http, AppDbContext db, TimeProvider time, CancellationToken ct) =>
+        auth.MapPost("/verify", async (VerifyLoginRequest request, HttpContext http, LoginLinks links, UserSessions sessions, CancellationToken ct) =>
         {
-            var now = time.GetUtcNow();
-            var hash = ApiKeys.Hash(request.Token ?? "");
-            var login = await db.LoginTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
-            if (login is null || login.UsedAt is not null || login.ExpiresAt <= now)
+            var redeemed = await links.RedeemAsync(request.Token, LoginTokenPurpose.Login, ct)
+                ?? await links.RedeemAsync(request.Token, LoginTokenPurpose.Invite, ct);
+            if (redeemed is not var (login, user))
             {
                 return Results.Problem(
                     "El enlace venció o ya se usó. Pide uno nuevo con tu correo.",
                     statusCode: StatusCodes.Status400BadRequest);
             }
 
-            var user = await db.Users.FirstAsync(u => u.Id == login.UserId, ct);
-            login.UsedAt = now;
-            user.LastLoginAt = now;
-
-            var token = ApiKeys.RandomToken(32);
-            db.UserSessions.Add(new UserSession
-            {
-                UserId = user.Id,
-                TokenHash = ApiKeys.Hash(token),
-                ExpiresAt = now.Add(SessionCookie.Lifetime),
-            });
-
-            // Limpieza: enlaces vencidos y sesiones vencidas de este usuario.
-            await db.LoginTokens.Where(t => t.UserId == user.Id && t.ExpiresAt < now).ExecuteDeleteAsync(ct);
-            await db.UserSessions.Where(s => s.UserId == user.Id && s.ExpiresAt < now).ExecuteDeleteAsync(ct);
-            await db.SaveChangesAsync(ct);
-
-            SessionCookie.Append(http, token);
-            return Results.NoContent();
+            await sessions.StartAsync(http, user, ct);
+            return Results.Ok(new VerifyLoginResponse(login.Purpose));
         }).RequireRateLimiting(RateLimitPolicies.Auth);
 
         auth.MapGet("/me", async (AdminPrincipal principal, AppDbContext db, CancellationToken ct) =>

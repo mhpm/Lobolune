@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Lobolune.Core.Abstractions;
 using Lobolune.Core.Domain;
@@ -16,7 +17,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
     /// <summary>Devuelve el enlace (para mostrarlo en Development). El correo se envía en segundo plano.</summary>
     public async Task<string> SendLoginAsync(User user, CancellationToken ct)
     {
-        var link = await CreateAsync(user, LoginLifetime, ct);
+        var link = await CreateAsync(user, LoginLifetime, LoginTokenPurpose.Login, ct);
         await email.SendAsync(new EmailMessage(
             user.Email,
             "Tu enlace para entrar a Lobolune",
@@ -34,7 +35,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
 
     public async Task<string> SendInviteAsync(User user, Tenant tenant, TenantRole role, string invitedBy, CancellationToken ct)
     {
-        var link = await CreateAsync(user, InviteLifetime, ct);
+        var link = await CreateAsync(user, InviteLifetime, LoginTokenPurpose.Invite, ct);
         var what = role == TenantRole.Admin
             ? "configurar su asistente y atender las conversaciones que pasan a una persona"
             : "atender las conversaciones que el asistente pasa a una persona";
@@ -47,7 +48,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
 
             {invitedBy} te dio acceso a {tenant.Name} en Lobolune para {what}.
 
-            Entra con este enlace (vence en {InviteLifetime.TotalDays:0} días):
+            Entra con este enlace y crea tu contraseña (vence en {InviteLifetime.TotalDays:0} días):
             {link}
 
             Después puedes pedir un enlace nuevo cuando quieras desde {platform.Value.PanelUrl("")} con tu correo.
@@ -55,13 +56,33 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
         return link;
     }
 
-    private async Task<string> CreateAsync(User user, TimeSpan lifetime, CancellationToken ct)
+    /// <summary>
+    /// Valida y consume un enlace: hash, propósito, sin usar y sin vencer. Marca <c>UsedAt</c> pero no guarda
+    /// (lo hace quien llama). null si no vale.
+    /// </summary>
+    public async Task<(LoginToken Token, User User)?> RedeemAsync(string token, LoginTokenPurpose expected, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var hash = ApiKeys.Hash(token ?? "");
+        var login = await db.LoginTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+        if (login is null || login.Purpose != expected || login.UsedAt is not null || login.ExpiresAt <= now)
+        {
+            return null;
+        }
+
+        var user = await db.Users.FirstAsync(u => u.Id == login.UserId, ct);
+        login.UsedAt = now;
+        return (login, user);
+    }
+
+    private async Task<string> CreateAsync(User user, TimeSpan lifetime, LoginTokenPurpose purpose, CancellationToken ct)
     {
         var token = ApiKeys.RandomToken(32);
         db.LoginTokens.Add(new LoginToken
         {
             UserId = user.Id,
             TokenHash = ApiKeys.Hash(token),
+            Purpose = purpose,
             ExpiresAt = time.GetUtcNow().Add(lifetime),
         });
         await db.SaveChangesAsync(ct);
