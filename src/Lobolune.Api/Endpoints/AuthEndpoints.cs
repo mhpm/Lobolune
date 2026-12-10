@@ -213,7 +213,17 @@ public static class AuthEndpoints
                     .Join(db.Tenants, m => m.TenantId, t => t.Id, (m, t) => new MeMembership(t.Id, t.Name, m.Role, m.NotifyOnEscalation))
                     .ToListAsync(ct);
 
-            var user = principal.User is { } u ? new MeUser(u.Id, u.Email, u.Name) : null;
+            MeUser? user = null;
+            if (principal.User is { } u)
+            {
+                var externalLogins = await db.ExternalLogins.AsNoTracking()
+                    .Where(l => l.UserId == u.Id)
+                    .OrderBy(l => l.Provider)
+                    .Select(l => new MeExternalLogin(l.Provider, l.Email))
+                    .ToListAsync(ct);
+                user = new MeUser(u.Id, u.Email, u.Name, u.PasswordHash is not null, externalLogins);
+            }
+
             return new MeResponse(user, principal.IsPlatformAdmin, memberships);
         }).AddEndpointFilter<AdminAuthFilter>();
 

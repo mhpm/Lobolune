@@ -110,7 +110,14 @@ public sealed record VerifyLoginResponse(LoginTokenPurpose Purpose);
 
 public sealed record MeResponse(MeUser? User, bool IsPlatformAdmin, IReadOnlyList<MeMembership> Memberships);
 
-public sealed record MeUser(Guid Id, string Email, string Name);
+/// <param name="HasPassword">Para que "Mi cuenta" ofrezca crear o cambiar la contraseña.</param>
+public sealed record MeUser(Guid Id, string Email, string Name, bool HasPassword, IReadOnlyList<MeExternalLogin> ExternalLogins);
+
+/// <param name="Email">El correo que dio el proveedor al vincular (informativo).</param>
+public sealed record MeExternalLogin(string Provider, string? Email);
+
+/// <summary>Proveedores configurados: el panel muestra solo esos botones.</summary>
+public sealed record AuthProvidersResponse(bool Google, bool Microsoft);
 
 public sealed record MeMembership(Guid TenantId, string TenantName, TenantRole Role, bool NotifyOnEscalation);
 

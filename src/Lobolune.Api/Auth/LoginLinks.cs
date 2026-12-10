@@ -9,7 +9,12 @@ using Lobolune.Infrastructure.Tenancy;
 namespace Lobolune.Api.Auth;
 
 /// <summary>Crea enlaces de acceso de un solo uso y los envía por correo.</summary>
-public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<PlatformOptions> platform, TimeProvider time)
+public sealed class LoginLinks(
+    AppDbContext db,
+    IEmailSender email,
+    IOptions<PlatformOptions> platform,
+    IOptions<ExternalAuthOptions> externalAuth,
+    TimeProvider time)
 {
     public static readonly TimeSpan LoginLifetime = TimeSpan.FromMinutes(20);
     public static readonly TimeSpan InviteLifetime = TimeSpan.FromDays(3);
@@ -40,6 +45,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
         var what = role == TenantRole.Admin
             ? "configurar su asistente y atender las conversaciones que pasan a una persona"
             : "atender las conversaciones que el asistente pasa a una persona";
+        var providers = ProvidersPhrase(externalAuth.Value);
 
         await email.SendAsync(new EmailMessage(
             user.Email,
@@ -49,7 +55,7 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
 
             {invitedBy} te dio acceso a {tenant.Name} en Lobolune para {what}.
 
-            Entra con este enlace y crea tu contraseña (vence en {InviteLifetime.TotalDays:0} días):
+            Entra con este enlace y crea tu contraseña{providers} (el enlace vence en {InviteLifetime.TotalDays:0} días):
             {link}
 
             Después puedes pedir un enlace nuevo cuando quieras desde {platform.Value.PanelUrl("")} con tu correo.
@@ -133,6 +139,23 @@ public sealed class LoginLinks(AppDbContext db, IEmailSender email, IOptions<Pla
         });
         await db.SaveChangesAsync(ct);
         return token;
+    }
+
+    /// <summary>", o usa Google o Microsoft con este mismo correo", solo con los proveedores configurados.</summary>
+    private static string ProvidersPhrase(ExternalAuthOptions options)
+    {
+        var names = new List<string>();
+        if (options.IsGoogleEnabled)
+        {
+            names.Add("Google");
+        }
+
+        if (options.IsMicrosoftEnabled)
+        {
+            names.Add("Microsoft");
+        }
+
+        return names.Count == 0 ? "" : $", o usa {string.Join(" o ", names)} con este mismo correo";
     }
 
     private static string Greeting(User user) => string.IsNullOrWhiteSpace(user.Name) ? "" : $" {user.Name}";

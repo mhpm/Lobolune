@@ -9,6 +9,13 @@
     <None Update="Development\demo-faq.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.15" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
+    <!-- Transitiva de Microsoft.IdentityModel (OpenIdConnect) que trae 10.0.2, con un aviso de seguridad (GHSA-jhxf-6qff-p2jg). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+
   <!-- Compila el panel (React) dentro de wwwroot/panel la primera vez, o cuando se pide con -p:BuildPanel=true. -->
   <PropertyGroup>
     <PanelDir>$(MSBuildProjectDirectory)\..\Lobolune.Panel</PanelDir>
