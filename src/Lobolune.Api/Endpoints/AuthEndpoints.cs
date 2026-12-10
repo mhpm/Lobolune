@@ -6,11 +6,11 @@ using Lobolune.Infrastructure.Tenancy;
 
 namespace Lobolune.Api.Endpoints;
 
-/// <summary>Acceso al panel sin contraseñas: enlace de un solo uso por correo y cookie de sesión.</summary>
+/// <summary>Acceso al panel: enlace de un solo uso por correo o contraseña, y cookie de sesión.</summary>
 public static class AuthEndpoints
 {
     private const string WrongCredentials = "Correo o contraseña incorrectos.";
-    private const string LockedMessage = "Demasiados intentos. Espera unos minutos o entra con un enlace a tu correo.";
+    private const string LockedMessage = "Demasiados intentos. Espera 15 minutos o usa '¿Olvidaste tu contraseña?'.";
     private const string GenericSent = "Si el correo tiene acceso a Lobolune, te enviamos un enlace para entrar.";
 
     public static IEndpointRouteBuilder MapAuthApi(this IEndpointRouteBuilder app)

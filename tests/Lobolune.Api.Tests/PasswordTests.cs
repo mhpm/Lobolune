@@ -1,7 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lobolune.Api.Auth;
+using Lobolune.Core.Domain;
+using Lobolune.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Lobolune.Api.Tests;
 
@@ -84,8 +89,7 @@ public class PasswordTests(LoboluneFactory factory)
         var locked = await client.PostAsJsonAsync("/auth/password-login", new { email, password = Good });
         Assert.Equal(HttpStatusCode.BadRequest, locked.StatusCode);
         var detail = await DetailAsync(locked);
-        Assert.NotEqual(Generic, detail);
-        Assert.Contains("Demasiados intentos", detail);
+        Assert.Equal("Demasiados intentos. Espera 15 minutos o usa '¿Olvidaste tu contraseña?'.", detail);
     }
 
     [Fact]
@@ -150,5 +154,67 @@ public class PasswordTests(LoboluneFactory factory)
         var r = await client.PostAsJsonAsync("/auth/password", new { password = Good });
         Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         Assert.Contains("clave de administración", await DetailAsync(r));
+    }
+
+    [Fact]
+    public async Task ChangePassword_WrongCurrent_DoesNotCountForLockout()
+    {
+        var (email, client) = await LoggedInAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            var r = await client.PostAsJsonAsync("/auth/password", new { currentPassword = "incorrecta-larga", password = "nueva-contraseña-123" });
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var user = await db.Users.AsNoTracking().SingleAsync(u => u.Email == email);
+        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Null(user.LockoutEndsAt);
+    }
+
+    private static (Passwords Passwords, User User, FakeTimeProvider Time) Unit()
+    {
+        var time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-10T10:00:00Z"));
+        var passwords = new Passwords(time);
+        var user = new User { Email = "u@test.local" };
+        passwords.Set(user, Good);
+        return (passwords, user, time);
+    }
+
+    [Fact]
+    public void Check_WhileLocked_DoesNotIncrementOrVerify()
+    {
+        var (passwords, user, _) = Unit();
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(PasswordCheck.Wrong, passwords.Check(user, "incorrecta-larga"));
+        }
+
+        Assert.Equal(5, user.FailedLoginCount);
+        Assert.NotNull(user.LockoutEndsAt);
+
+        Assert.Equal(PasswordCheck.LockedOut, passwords.Check(user, "incorrecta-larga"));
+        Assert.Equal(PasswordCheck.LockedOut, passwords.Check(user, Good));
+        Assert.Equal(5, user.FailedLoginCount);
+    }
+
+    [Fact]
+    public void Check_AfterLockoutExpires_CounterRestartsFromZero()
+    {
+        var (passwords, user, time) = Unit();
+        for (var i = 0; i < 5; i++)
+        {
+            passwords.Check(user, "incorrecta-larga");
+        }
+
+        time.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(1));
+
+        Assert.Equal(PasswordCheck.Wrong, passwords.Check(user, "incorrecta-larga"));
+        Assert.Equal(1, user.FailedLoginCount);
+        Assert.Null(user.LockoutEndsAt);
+
+        Assert.Equal(PasswordCheck.Ok, passwords.Check(user, Good));
+        Assert.Equal(0, user.FailedLoginCount);
     }
 }
