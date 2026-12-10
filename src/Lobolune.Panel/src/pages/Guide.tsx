@@ -63,6 +63,7 @@ export function Guide({ section }: { section: GuideSectionId | null }) {
 
       <article className="flex min-w-0 flex-col gap-16">
         <Intro />
+        <Access />
         <Conversations />
         <History />
         <Knowledge />
@@ -80,6 +81,44 @@ export function Guide({ section }: { section: GuideSectionId | null }) {
 /* ------------------------------------------------------------------ */
 /* Piezas didácticas                                                   */
 /* ------------------------------------------------------------------ */
+
+function Access() {
+  const ways: [string, ReactNode][] = [
+    ['Con tu cuenta de Google o Microsoft', 'Si tu empresa lo tiene activado, verás los botones “Continuar con…” arriba de todo. Un clic y listo.'],
+    ['Con correo y contraseña', 'Escribe tu correo y tu contraseña. Si fallas cinco veces seguidas, espera 15 minutos o usa “¿Olvidaste tu contraseña?”.'],
+    ['Con un enlace por correo', 'Toca “Enviarme un enlace por correo” y abre el mensaje que te llega. El enlace sirve una vez y vence en 20 minutos.'],
+    ['Con la clave de administración', 'Solo para quien administra Lobolune: es la clave definida en la configuración de la API.'],
+  ]
+  return (
+    <GuideSection
+      id="acceso"
+      kicker="Empieza aquí"
+      title="Cómo entrar"
+      lead="Hay cuatro maneras de entrar al panel. Todas exigen que un administrador de tu empresa te haya invitado antes."
+    >
+      <div className="flex flex-col divide-y rounded-xl border bg-card shadow-xs">
+        {ways.map(([title, text]) => (
+          <div key={title} className="px-5 py-4">
+            <p className="text-sm font-medium">{title}</p>
+            <p className="mt-1 max-w-prose text-sm leading-relaxed text-muted-foreground">{text}</p>
+          </div>
+        ))}
+      </div>
+      <Block
+        title="Mi cuenta"
+        description="Abre el menú con tu nombre (abajo a la izquierda) y elige “Mi cuenta”."
+      >
+        <FieldDoc name="Contraseña">
+          Crea una si entras solo con enlaces, o cámbiala (te pedimos la actual). Necesita al menos 10 caracteres; una frase larga funciona muy bien.
+        </FieldDoc>
+        <FieldDoc name="Cuentas vinculadas">
+          Vincula Google o Microsoft para entrar con un clic, o desvincúlalas. Si olvidaste la contraseña, “¿Olvidaste tu contraseña?” en la pantalla
+          de entrada te envía un enlace para elegir otra.
+        </FieldDoc>
+      </Block>
+    </GuideSection>
+  )
+}
 
 function GuideSection({ id, kicker, title, lead, children }: { id: GuideSectionId; kicker: string; title: string; lead: ReactNode; children: ReactNode }) {
   const icon = GUIDE_SECTIONS.find((s) => s.id === id)!.icon

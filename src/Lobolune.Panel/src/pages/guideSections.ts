@@ -2,6 +2,7 @@ import {
   ArchiveIcon,
   BookOpenIcon,
   CircleHelpIcon,
+  LogInIcon,
   MessagesSquareIcon,
   PaletteIcon,
   PlugIcon,
@@ -14,6 +15,7 @@ import {
 /** Secciones de la guía. Sus id coinciden con los de las pestañas, para enlazar #/guia/<pestaña>. */
 export const GUIDE_SECTIONS = [
   { id: 'inicio', label: 'Cómo funciona', icon: SparklesIcon, group: 'Empieza aquí' },
+  { id: 'acceso', label: 'Cómo entrar', icon: LogInIcon, group: 'Empieza aquí' },
   { id: 'conversaciones', label: 'Conversaciones', icon: MessagesSquareIcon, group: 'Atención' },
   { id: 'historial', label: 'Historial', icon: ArchiveIcon, group: 'Atención' },
   { id: 'conocimiento', label: 'Conocimiento', icon: BookOpenIcon, group: 'Configuración' },
