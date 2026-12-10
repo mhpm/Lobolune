@@ -17,6 +17,7 @@ public static class RateLimitPolicies
     public static IServiceCollection AddLoboluneRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
         var perMinute = configuration.GetValue("RateLimiting:PermitPerMinute", 30);
+        var authPermit = configuration.GetValue("RateLimiting:AuthPermitPerMinute", 10);
 
         return services.AddRateLimiter(options =>
         {
@@ -35,7 +36,7 @@ public static class RateLimitPolicies
             options.AddPolicy(Auth, context =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     $"{context.Request.Path}|{context.Connection.RemoteIpAddress}",
-                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = authPermit, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
     }
 }

@@ -95,3 +95,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+// Lo necesitan las pruebas de integración (WebApplicationFactory<Program>).
+public partial class Program;
