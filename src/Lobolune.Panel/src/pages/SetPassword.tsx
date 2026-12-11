@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Loader2Icon } from 'lucide-react'
-import { api } from '@/api'
+import { api, type ExternalProvider } from '@/api'
 import { AuthLayout } from '@/components/AuthLayout'
 import { Notice } from '@/components/common'
 import { NewPasswordFields } from '@/components/NewPasswordFields'
 import { ProviderButtons } from '@/components/ProviderButtons'
 import { Button } from '@/components/ui/button'
+import { PROVIDER_NAMES } from '@/authErrors'
 import { passwordProblem } from '@/passwordRules'
 
 /** Primer paso tras aceptar una invitación: crear una contraseña o vincular un proveedor (se puede omitir). */
@@ -38,12 +39,16 @@ export function SetPassword({ onDone }: { onDone: () => void }) {
     }
   }
 
-  const hasProviders = providers.google || providers.microsoft
+  const providerNames = (Object.keys(PROVIDER_NAMES) as ExternalProvider[]).filter((p) => providers[p]).map((p) => PROVIDER_NAMES[p])
+  const hasProviders = providerNames.length > 0
 
   return (
     <AuthLayout>
       <h1 className="text-lg font-semibold tracking-tight">Crea tu contraseña</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Así podrás entrar sin esperar un correo. Si prefieres, vincula tu cuenta de Google o Microsoft.</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Así podrás entrar sin esperar un correo.
+        {hasProviders && ` Si prefieres, vincula tu cuenta de ${providerNames.join(' o ')}.`}
+      </p>
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
         <NewPasswordFields idPrefix="setup" password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} autoFocus />
         {error && <Notice tone="error">{error}</Notice>}

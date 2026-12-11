@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button'
-import type { ExternalProvider } from '@/api'
+import { setAdminKey, type ExternalProvider } from '@/api'
 import { PROVIDER_NAMES } from '@/authErrors'
 
 function ProviderMark({ provider }: { provider: ExternalProvider }) {
@@ -45,6 +45,8 @@ export function ProviderButtons({
           size="lg"
           className="w-full"
           onClick={() => {
+            // Al entrar con un proveedor la sesión sustituye a la clave de administración, como con correo.
+            if (action === 'login') setAdminKey(null)
             window.location.href = `/auth/external/${p}/${action}`
           }}
         >

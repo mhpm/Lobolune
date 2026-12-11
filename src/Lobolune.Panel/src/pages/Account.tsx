@@ -130,7 +130,7 @@ function ProvidersSection({ logins, onChanged }: { logins: { provider: ExternalP
   if (rows.length === 0) return null
 
   return (
-    <Section title="Cuentas vinculadas" description="Entra con un clic usando tu cuenta de Google o Microsoft. Debe ser una cuenta con el mismo correo con el que te invitaron.">
+    <Section title="Cuentas vinculadas" description="Entra con un clic usando tu cuenta de Google o Microsoft. Puede ser otra dirección (por ejemplo, tu Gmail personal).">
       <ErrorNotice error={error} />
       <ul className="flex flex-col divide-y">
         {rows.map(({ provider, linked, enabled }) => (

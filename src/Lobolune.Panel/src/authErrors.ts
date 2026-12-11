@@ -8,7 +8,7 @@ export function authErrorMessage(code: string): string {
     case 'sin-acceso':
       return 'Ese correo no tiene acceso a Lobolune. Pide a un administrador de tu empresa que te invite.'
     case 'correo-no-verificado':
-      return 'Microsoft no confirmó que ese correo sea tuyo. Entra con tu contraseña o con un enlace por correo y vincula Microsoft desde Mi cuenta.'
+      return 'Tu proveedor no confirmó que ese correo sea tuyo. Entra con tu contraseña o con un enlace por correo y vincula la cuenta desde Mi cuenta.'
     case 'ya-vinculada':
       return 'Esa cuenta ya está vinculada a otro usuario de Lobolune.'
     case 'proveedor-ya-vinculado':

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Loader2Icon } from 'lucide-react'
-import { api } from '@/api'
+import { api, setAdminKey } from '@/api'
 import { AuthLayout } from '@/components/AuthLayout'
 import { Notice } from '@/components/common'
 import { NewPasswordFields } from '@/components/NewPasswordFields'
@@ -26,6 +26,7 @@ export function ResetPassword({ token, onSuccess }: { token: string; onSuccess: 
     setError(null)
     try {
       await api.confirmPasswordReset(token, password)
+      setAdminKey(null)
       onSuccess()
     } catch (err) {
       setError((err as Error).message)
