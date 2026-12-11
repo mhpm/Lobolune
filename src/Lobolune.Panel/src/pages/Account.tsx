@@ -5,8 +5,8 @@ import { api, type ExternalProvider, type Me } from '@/api'
 import { authErrorMessage, clearHashError, PROVIDER_NAMES, readHashError } from '@/authErrors'
 import { ErrorNotice, Notice, Section } from '@/components/common'
 import { NewPasswordFields } from '@/components/NewPasswordFields'
+import { PasswordInput } from '@/components/PasswordInput'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { passwordProblem } from '@/passwordRules'
 
@@ -77,9 +77,8 @@ function PasswordSection({ hasPassword, email, onChanged }: { hasPassword: boole
         {hasPassword && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="account-current">Contraseña actual</Label>
-            <Input
+            <PasswordInput
               id="account-current"
-              type="password"
               autoComplete="current-password"
               className="h-9"
               value={current}
@@ -87,7 +86,7 @@ function PasswordSection({ hasPassword, email, onChanged }: { hasPassword: boole
             />
           </div>
         )}
-        <NewPasswordFields idPrefix="account" password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
+        <NewPasswordFields idPrefix="account" email={email} password={password} confirm={confirm} onPassword={setPassword} onConfirm={setConfirm} />
         {error && <Notice tone="error">{error}</Notice>}
         <Button className="self-start" disabled={busy || !password || (hasPassword && !current)}>
           {busy && <Loader2Icon className="animate-spin" />}

@@ -4,6 +4,7 @@ import { api, ApiError, setAdminKey } from '@/api'
 import { authErrorMessage, clearHashError, readHashError } from '@/authErrors'
 import { AuthLayout } from '@/components/AuthLayout'
 import { Notice } from '@/components/common'
+import { PasswordInput } from '@/components/PasswordInput'
 import { ProviderButtons } from '@/components/ProviderButtons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -156,9 +157,8 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
         {mode === 'key' ? (
           <div className="flex flex-col gap-2">
             <Label htmlFor="admin-key">Clave</Label>
-            <Input
+            <PasswordInput
               id="admin-key"
-              type="password"
               autoComplete="current-password"
               autoFocus
               className="h-9"
@@ -177,9 +177,8 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
                 ¿Olvidaste tu contraseña?
               </button>
             </div>
-            <Input
+            <PasswordInput
               id="login-password"
-              type="password"
               autoComplete="current-password"
               className="h-9"
               value={password}
