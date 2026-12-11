@@ -16,6 +16,9 @@ builder.Services.AddScoped<AgentService>();
 builder.Services.AddScoped<HumanReplyService>();
 builder.Services.AddScoped<AdminPrincipal>();
 builder.Services.AddScoped<LoginLinks>();
+builder.Services.AddScoped<UserSessions>();
+builder.Services.AddSingleton<Passwords>();
+builder.Services.AddLoboluneExternalAuth(builder.Configuration);
 builder.Services.AddSingleton<InboundMessageQueue>();
 builder.Services.AddHostedService<InboundMessageWorker>();
 if (builder.Environment.IsDevelopment())
@@ -80,11 +83,16 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseCors();
 app.UseMiddleware<TenantResolutionMiddleware>();
 app.UseRateLimiter();
+// Explícito para fijar su lugar (si no, WebApplication lo pone al principio, antes del manejo de errores).
+// Solo atiende las vueltas de Google/Microsoft (/auth/external/{proveedor}/callback); los permisos
+// de la API siguen en AdminAuthFilter.
+app.UseAuthentication();
 
 app.MapGet("/", () => Results.Redirect("/panel/"));
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapPublicApi();
 app.MapAuthApi();
+app.MapExternalAuthApi();
 app.MapAdminApi();
 app.MapWhatsAppWebhook();
 
@@ -95,3 +103,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.Run();
+
+// Lo necesitan las pruebas de integración (WebApplicationFactory<Program>).
+public partial class Program;

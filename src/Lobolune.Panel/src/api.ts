@@ -62,8 +62,16 @@ export interface Tenant {
   memberCount: number
 }
 
+export type ExternalProvider = 'google' | 'microsoft'
+
 export interface Me {
-  user: { id: string; email: string; name: string } | null
+  user: {
+    id: string
+    email: string
+    name: string
+    hasPassword: boolean
+    externalLogins: { provider: ExternalProvider; email: string | null }[]
+  } | null
   isPlatformAdmin: boolean
   memberships: { tenantId: string; tenantName: string; role: TenantRole; notifyOnEscalation: boolean }[]
 }
@@ -235,7 +243,18 @@ const t = (tenantId: string) => `/admin/tenants/${tenantId}`
 export const api = {
   loginLink: (email: string) =>
     request<{ message: string; devLink: string | null }>('/auth/login-link', { method: 'POST', body: json({ email }) }),
-  verify: (token: string) => request<void>('/auth/verify', { method: 'POST', body: json({ token }) }),
+  verify: (token: string) => request<{ purpose: 'Login' | 'Invite' }>('/auth/verify', { method: 'POST', body: json({ token }) }),
+  providers: () => request<{ google: boolean; microsoft: boolean }>('/auth/providers'),
+  passwordLogin: (email: string, password: string) =>
+    request<void>('/auth/password-login', { method: 'POST', body: json({ email, password }) }),
+  /** Crea (currentPassword = null) o cambia la contraseña de la sesión. */
+  changePassword: (currentPassword: string | null, password: string) =>
+    request<void>('/auth/password', { method: 'POST', body: json({ currentPassword, password }) }),
+  requestPasswordReset: (email: string) =>
+    request<{ message: string; devLink: string | null }>('/auth/password-reset', { method: 'POST', body: json({ email }) }),
+  confirmPasswordReset: (token: string, password: string) =>
+    request<void>('/auth/password-reset/confirm', { method: 'POST', body: json({ token, password }) }),
+  unlinkExternal: (provider: ExternalProvider) => request<void>(`/auth/external/${provider}`, { method: 'DELETE' }),
   me: () => request<Me>('/auth/me'),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
 

@@ -18,6 +18,44 @@ public sealed class User
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     public DateTimeOffset? LastLoginAt { get; set; }
+
+    /// <summary>Hash de la contraseña (PBKDF2). Null si la persona aún no tiene contraseña.</summary>
+    public string? PasswordHash { get; set; }
+
+    public DateTimeOffset? PasswordChangedAt { get; set; }
+
+    /// <summary>Intentos fallidos seguidos de entrar con contraseña.</summary>
+    public int FailedLoginCount { get; set; }
+
+    /// <summary>Mientras sea futura, no se acepta la contraseña.</summary>
+    public DateTimeOffset? LockoutEndsAt { get; set; }
+}
+
+/// <summary>Proveedores de identidad externos soportados.</summary>
+public static class ExternalProviders
+{
+    public const string Google = "google";
+
+    public const string Microsoft = "microsoft";
+}
+
+/// <summary>Cuenta de un proveedor externo vinculada a un usuario.</summary>
+public sealed class ExternalLogin
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid UserId { get; set; }
+
+    public required string Provider { get; set; }
+
+    /// <summary>Identificador estable de la persona en el proveedor (claim <c>sub</c>/<c>oid</c>).</summary>
+    public required string Subject { get; set; }
+
+    public string? Email { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    public DateTimeOffset? LastUsedAt { get; set; }
 }
 
 public enum TenantRole
@@ -46,6 +84,14 @@ public sealed class TenantMember
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>Para qué sirve un enlace de un solo uso.</summary>
+public enum LoginTokenPurpose
+{
+    Login,
+    Invite,
+    PasswordReset,
+}
+
 /// <summary>Enlace de acceso de un solo uso enviado por correo. Se guarda solo el hash.</summary>
 public sealed class LoginToken
 {
@@ -54,6 +100,8 @@ public sealed class LoginToken
     public Guid UserId { get; set; }
 
     public required string TokenHash { get; set; }
+
+    public LoginTokenPurpose Purpose { get; set; } = LoginTokenPurpose.Login;
 
     public DateTimeOffset ExpiresAt { get; set; }
 

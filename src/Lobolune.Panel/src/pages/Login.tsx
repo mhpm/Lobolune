@@ -1,71 +1,96 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { ThemeToggle } from '@/components/ThemeToggle'
+import { useEffect, useState } from 'react'
 import { ArrowLeftIcon, KeyRoundIcon, Loader2Icon, MailCheckIcon, MailIcon } from 'lucide-react'
 import { api, ApiError, setAdminKey } from '@/api'
+import { authErrorMessage, clearHashError, readHashError } from '@/authErrors'
+import { AuthLayout } from '@/components/AuthLayout'
 import { Notice } from '@/components/common'
-import { Logo } from '@/components/Moon'
+import { PasswordInput } from '@/components/PasswordInput'
+import { ProviderButtons } from '@/components/ProviderButtons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SetPassword } from '@/pages/SetPassword'
 
-function AuthLayout({ children }: { children: ReactNode }) {
-  return (
-    <div className="relative flex min-h-svh flex-col items-center justify-center bg-background px-4 py-12">
-      <ThemeToggle className="absolute top-4 right-4" />
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center justify-center gap-2.5">
-          <Logo size={32} />
-          <span className="text-lg font-semibold tracking-tight">Lobolune</span>
-        </div>
-        <div className="rounded-2xl border bg-card p-6 shadow-sm sm:p-8">{children}</div>
-      </div>
-    </div>
-  )
+type Mode = 'main' | 'link' | 'forgot' | 'key'
+
+const TITLES: Record<Mode, { title: string; hint: string }> = {
+  main: { title: 'Entra al panel', hint: 'Con tu cuenta, tu contraseña o un enlace a tu correo.' },
+  link: { title: 'Entra con un enlace', hint: 'Te enviamos un enlace a tu correo. Sin contraseñas.' },
+  forgot: { title: 'Restablecer la contraseña', hint: 'Te enviamos un enlace para elegir una contraseña nueva.' },
+  key: { title: 'Clave de administración', hint: 'Para el administrador de Lobolune: la clave definida en Admin:ApiKey.' },
 }
 
 export function Login({ onSuccess }: { onSuccess: () => void }) {
-  const [mode, setMode] = useState<'email' | 'key'>('email')
+  const [mode, setMode] = useState<Mode>('main')
   const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [key, setKey] = useState('')
   const [sent, setSent] = useState<{ message: string; devLink: string | null } | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [providers, setProviders] = useState({ google: false, microsoft: false })
+  // Se lee una sola vez: el código llega en la dirección al volver del proveedor.
+  const [urlError] = useState(() => readHashError())
+  const [error, setError] = useState<string | null>(urlError === null ? null : authErrorMessage(urlError))
   const [busy, setBusy] = useState(false)
 
-  async function requestLink(e: React.FormEvent) {
-    e.preventDefault()
+  useEffect(() => {
+    clearHashError()
+    api.providers().then(setProviders).catch(() => {})
+  }, [])
+
+  async function run(action: () => Promise<void>, onError?: (err: unknown) => string) {
     setBusy(true)
     setError(null)
     try {
-      setSent(await api.loginLink(email.trim()))
+      await action()
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 429 ? 'Pediste varios enlaces seguidos. Espera un minuto.' : (err as Error).message)
+      setError(onError ? onError(err) : (err as Error).message)
     } finally {
       setBusy(false)
     }
   }
 
-  async function enterWithKey(e: React.FormEvent) {
+  const submitPassword = (e: React.FormEvent) => {
     e.preventDefault()
-    setBusy(true)
-    setError(null)
-    setAdminKey(key.trim())
-    try {
-      await api.me()
-      onSuccess()
-    } catch (err) {
+    return run(async () => {
+      await api.passwordLogin(email.trim(), password)
+      // Entrar con una cuenta deja de lado la clave de administración si había una.
       setAdminKey(null)
-      setError(err instanceof ApiError && err.status === 401 ? 'Esa clave no es válida. Revisa Admin:ApiKey en la configuración de la API.' : (err as Error).message)
-    } finally {
-      setBusy(false)
-    }
+      onSuccess()
+    })
   }
 
-  const switchMode = () => {
-    setMode(mode === 'email' ? 'key' : 'email')
+  const requestLink = (e: React.FormEvent) => {
+    e.preventDefault()
+    return run(
+      async () => setSent(await (mode === 'forgot' ? api.requestPasswordReset(email.trim()) : api.loginLink(email.trim()))),
+      (err) => (err instanceof ApiError && err.status === 429 ? 'Pediste varios enlaces seguidos. Espera un minuto.' : (err as Error).message),
+    )
+  }
+
+  const enterWithKey = (e: React.FormEvent) => {
+    e.preventDefault()
+    setAdminKey(key.trim())
+    return run(
+      async () => {
+        await api.me()
+        onSuccess()
+      },
+      (err) => {
+        setAdminKey(null)
+        return err instanceof ApiError && err.status === 401
+          ? 'Esa clave no es válida. Revisa Admin:ApiKey en la configuración de la API.'
+          : (err as Error).message
+      },
+    )
+  }
+
+  const goTo = (next: Mode) => {
+    setMode(next)
     setError(null)
+    setSent(null)
   }
 
-  if (mode === 'email' && sent) {
+  if (sent) {
     return (
       <AuthLayout>
         <div className="flex flex-col items-center text-center">
@@ -92,36 +117,48 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
     )
   }
 
+  const emailField = (autoFocus: boolean) => (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor="login-email">Correo</Label>
+      <Input
+        id="login-email"
+        type="email"
+        autoComplete="email"
+        autoFocus={autoFocus}
+        placeholder="tu@empresa.com"
+        className="h-9"
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+    </div>
+  )
+
+  const hasProviders = providers.google || providers.microsoft
+  const spinner = busy && <Loader2Icon className="animate-spin" />
+
   return (
     <AuthLayout>
-      <h1 className="text-lg font-semibold tracking-tight">{mode === 'email' ? 'Entra al panel' : 'Clave de administración'}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">
-        {mode === 'email'
-          ? 'Te enviamos un enlace a tu correo. Sin contraseñas.'
-          : 'Para el administrador de Lobolune: la clave definida en Admin:ApiKey.'}
-      </p>
+      <h1 className="text-lg font-semibold tracking-tight">{TITLES[mode].title}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{TITLES[mode].hint}</p>
 
-      <form onSubmit={mode === 'email' ? requestLink : enterWithKey} className="mt-6 flex flex-col gap-4">
-        {mode === 'email' ? (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="login-email">Correo</Label>
-            <Input
-              id="login-email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              placeholder="tu@empresa.com"
-              className="h-9"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+      {mode === 'main' && hasProviders && (
+        <div className="mt-6 flex flex-col gap-5">
+          <ProviderButtons providers={providers} action="login" label={(name) => `Continuar con ${name}`} />
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" /> o <span className="h-px flex-1 bg-border" />
           </div>
-        ) : (
+        </div>
+      )}
+
+      <form
+        onSubmit={mode === 'main' ? submitPassword : mode === 'key' ? enterWithKey : requestLink}
+        className="mt-6 flex flex-col gap-4"
+      >
+        {mode === 'key' ? (
           <div className="flex flex-col gap-2">
             <Label htmlFor="admin-key">Clave</Label>
-            <Input
+            <PasswordInput
               id="admin-key"
-              type="password"
               autoComplete="current-password"
               autoFocus
               className="h-9"
@@ -129,19 +166,52 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
               onChange={(e) => setKey(e.target.value)}
             />
           </div>
+        ) : (
+          emailField(!hasProviders)
+        )}
+        {mode === 'main' && (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <Label htmlFor="login-password">Contraseña</Label>
+              <button type="button" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => goTo('forgot')}>
+                ¿Olvidaste tu contraseña?
+              </button>
+            </div>
+            <PasswordInput
+              id="login-password"
+              autoComplete="current-password"
+              className="h-9"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        <Button size="lg" className="w-full" disabled={busy || (mode === 'email' ? !email.includes('@') : !key.trim())}>
-          {busy && <Loader2Icon className="animate-spin" />}
-          {mode === 'email' ? 'Enviarme el enlace' : 'Entrar'}
+        <Button
+          size="lg"
+          className="w-full"
+          disabled={busy || (mode === 'key' ? !key.trim() : !email.includes('@') || (mode === 'main' && !password))}
+        >
+          {spinner}
+          {mode === 'main' || mode === 'key' ? 'Entrar' : 'Enviarme el enlace'}
         </Button>
       </form>
 
-      <div className="mt-6 border-t pt-4">
-        <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={switchMode}>
-          {mode === 'email' ? <KeyRoundIcon /> : <MailIcon />}
-          {mode === 'email' ? 'Entrar con la clave de administración' : 'Entrar con mi correo'}
-        </Button>
+      <div className="mt-6 flex flex-col gap-1 border-t pt-4">
+        {mode === 'main' ? (
+          <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => goTo('link')}>
+            <MailIcon /> Enviarme un enlace por correo
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => goTo('main')}>
+            <ArrowLeftIcon /> Volver a entrar
+          </Button>
+        )}
+        {mode !== 'key' && (
+          <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => goTo('key')}>
+            <KeyRoundIcon /> Entrar con la clave de administración
+          </Button>
+        )}
       </div>
     </AuthLayout>
   )
@@ -150,14 +220,23 @@ export function Login({ onSuccess }: { onSuccess: () => void }) {
 /** Canjea el enlace del correo (#/acceder/<token>) por una sesión. */
 export function Access({ token, onSuccess }: { token: string; onSuccess: () => void }) {
   const [error, setError] = useState<string | null>(null)
+  const [setup, setSetup] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     api
       .verify(token)
-      .then(() => {
+      .then(async ({ purpose }) => {
         // El enlace identifica a una persona: deja de usar la clave de administración si había una.
         setAdminKey(null)
+        // Una invitación nueva sin contraseña ni proveedor: ofrece crear una antes de entrar.
+        if (purpose === 'Invite') {
+          const me = await api.me().catch(() => null)
+          if (!cancelled && me?.user && !me.user.hasPassword && me.user.externalLogins.length === 0) {
+            setSetup(true)
+            return
+          }
+        }
         if (!cancelled) onSuccess()
       })
       .catch((err: Error) => {
@@ -167,6 +246,8 @@ export function Access({ token, onSuccess }: { token: string; onSuccess: () => v
       cancelled = true
     }
   }, [token, onSuccess])
+
+  if (setup) return <SetPassword onDone={onSuccess} />
 
   return (
     <AuthLayout>

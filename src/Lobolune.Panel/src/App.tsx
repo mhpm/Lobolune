@@ -15,6 +15,7 @@ import {
   PlayIcon,
   PlugIcon,
   PlusIcon,
+  UserRoundIcon,
   SlidersHorizontalIcon,
   Trash2Icon,
   UsersIcon,
@@ -59,7 +60,9 @@ import {
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { Account } from '@/pages/Account'
 import { Access, Login } from '@/pages/Login'
+import { ResetPassword } from '@/pages/ResetPassword'
 import { NewTenant } from '@/pages/NewTenant'
 import { Guide } from '@/pages/Guide'
 import { isGuideSection, type GuideSectionId } from '@/pages/guideSections'
@@ -96,11 +99,16 @@ type Route =
   | { page: 'new' }
   | { page: 'guide'; section: GuideSectionId | null }
   | { page: 'access'; token: string }
+  | { page: 'reset'; token: string }
+  | { page: 'account' }
   | { page: 'tenant'; id: string; tab: TabId | null; conversationId: string | null }
 
 function parseRoute(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/')
+  // La query (?error=...) viaja en el hash: se separa antes de partir la ruta.
+  const parts = hash.replace(/^#\/?/, '').split('?')[0].split('/')
   if (parts[0] === 'acceder' && parts[1]) return { page: 'access', token: parts[1] }
+  if (parts[0] === 'restablecer' && parts[1]) return { page: 'reset', token: parts[1] }
+  if (parts[0] === 'cuenta') return { page: 'account' }
   if (parts[0] === 'nueva') return { page: 'new' }
   if (parts[0] === 'guia') return { page: 'guide', section: isGuideSection(parts[1]) ? parts[1] : null }
   if (parts[0] === 't' && parts[1]) {
@@ -153,7 +161,7 @@ function Panel() {
   }, [])
 
   useEffect(() => {
-    if (route.page !== 'access') loadMe()
+    if (route.page !== 'access' && route.page !== 'reset') loadMe()
   }, [route.page, loadMe])
 
   const refresh = useCallback(async () => {
@@ -187,6 +195,7 @@ function Panel() {
   }, [loadMe])
 
   if (route.page === 'access') return <Access token={route.token} onSuccess={onAccess} />
+  if (route.page === 'reset') return <ResetPassword token={route.token} onSuccess={onAccess} />
   if (me === undefined) return null
   if (me === null) return <Login onSuccess={loadMe} />
 
@@ -221,6 +230,8 @@ function Panel() {
           <nav aria-label="Ubicación" className="flex min-w-0 items-center gap-1.5 text-sm">
             {route.page === 'new' ? (
               <span className="font-medium">Nueva empresa</span>
+            ) : route.page === 'account' ? (
+              <span className="font-medium">Mi cuenta</span>
             ) : route.page === 'guide' ? (
               <span className="font-medium">Guía de uso</span>
             ) : current ? (
@@ -248,6 +259,7 @@ function Panel() {
 
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 pt-6 pb-28 sm:px-6 lg:px-8">
           <ErrorNotice error={error} />
+          {route.page === 'account' && <Account me={me} onChanged={loadMe} />}
           {route.page === 'guide' && <Guide section={route.section} />}
           {route.page === 'new' && me.isPlatformAdmin && <NewTenant onCreated={refresh} onOpen={(id) => go(`/t/${id}`)} />}
           {route.page === 'home' && tenants?.length === 0 && (
@@ -409,6 +421,9 @@ function AppSidebar({
           <DropdownMenuContent side={isMobile ? 'top' : 'right'} align="end" className="w-56">
             <DropdownMenuLabel className="truncate font-normal text-muted-foreground">{me.user?.email ?? who}</DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={() => navigate('/cuenta')}>
+              <UserRoundIcon /> Mi cuenta
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={onLogout}>
               <LogOutIcon /> Cerrar sesión
             </DropdownMenuItem>

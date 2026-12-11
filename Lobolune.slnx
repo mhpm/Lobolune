@@ -4,4 +4,7 @@
     <Project Path="src/Lobolune.Core/Lobolune.Core.csproj" />
     <Project Path="src/Lobolune.Infrastructure/Lobolune.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Lobolune.Api.Tests/Lobolune.Api.Tests.csproj" />
+  </Folder>
 </Solution>
