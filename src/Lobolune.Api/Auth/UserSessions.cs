@@ -40,6 +40,21 @@ public sealed class UserSessions(AppDbContext db, TimeProvider time)
             .Where(s => s.UserId == userId && (keepTokenHash == null || s.TokenHash != keepTokenHash))
             .ExecuteDeleteAsync(ct);
 
+    /// <summary>
+    /// Si la sesión que inició un vínculo con Google/Microsoft sigue abierta. Si se cerró entretanto
+    /// (cerrar sesión, cambiar o restablecer la contraseña), el vínculo no debe completarse.
+    /// </summary>
+    public async Task<bool> IsLinkSessionAliveAsync(Guid userId, string? tokenHash, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(tokenHash))
+        {
+            return false;
+        }
+
+        var now = time.GetUtcNow();
+        return await db.UserSessions.AnyAsync(s => s.UserId == userId && s.TokenHash == tokenHash && s.ExpiresAt > now, ct);
+    }
+
     /// <summary>Hash de la cookie de sesión de la petición, o null si no trae.</summary>
     public static string? CurrentTokenHash(HttpContext http) =>
         http.Request.Cookies.TryGetValue(SessionCookie.Name, out var token) && !string.IsNullOrEmpty(token)

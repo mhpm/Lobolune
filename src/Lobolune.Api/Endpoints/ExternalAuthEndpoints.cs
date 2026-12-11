@@ -9,13 +9,15 @@ namespace Lobolune.Api.Endpoints;
 
 /// <summary>
 /// Entrar y vincular con Google/Microsoft. El inicio guarda en el estado protegido del handler el modo
-/// y, al vincular, el id del usuario (la vuelta del proveedor no trae la cookie de sesión, que es SameSite=Strict).
+/// y, al vincular, el id del usuario y el hash de su sesión (la vuelta del proveedor no trae la cookie de
+/// sesión, que es SameSite=Strict). El vínculo solo se completa si esa sesión sigue abierta.
 /// </summary>
 public static class ExternalAuthEndpoints
 {
     public const string ProviderKey = "provider";
     public const string ModeKey = "mode";
     public const string LinkUserIdKey = "linkUserId";
+    public const string LinkSessionKey = "linkSession";
     public const string ModeLogin = "login";
     public const string ModeLink = "link";
 
@@ -30,11 +32,11 @@ public static class ExternalAuthEndpoints
 
         auth.MapGet("/external/{provider}/login", (string provider, IOptions<ExternalAuthOptions> options) =>
             options.Value.IsEnabled(provider)
-                ? Challenge(provider, ModeLogin, linkUserId: null)
+                ? Challenge(provider, ModeLogin, linkUserId: null, linkSession: null)
                 : Results.NotFound())
             .RequireRateLimiting(RateLimitPolicies.Auth);
 
-        auth.MapGet("/external/{provider}/link", (string provider, IOptions<ExternalAuthOptions> options, AdminPrincipal principal) =>
+        auth.MapGet("/external/{provider}/link", (string provider, HttpContext http, IOptions<ExternalAuthOptions> options, AdminPrincipal principal) =>
         {
             if (!options.Value.IsEnabled(provider))
             {
@@ -43,7 +45,7 @@ public static class ExternalAuthEndpoints
 
             return principal.User is null
                 ? NeedsUser()
-                : Challenge(provider, ModeLink, principal.User.Id);
+                : Challenge(provider, ModeLink, principal.User.Id, UserSessions.CurrentTokenHash(http));
         }).AddEndpointFilter<AdminAuthFilter>();
 
         auth.MapGet("/external/complete", async (
@@ -68,13 +70,25 @@ public static class ExternalAuthEndpoints
                 return Results.Redirect(PanelRedirect(link, ExternalLoginErrors.Cancelado));
             }
 
+            // Antes de resolver, para no crear el vínculo: si la sesión que lo inició ya se cerró
+            // (cerrar sesión, cambiar o restablecer la contraseña), el vínculo pendiente no sirve.
+            if (link && !await sessions.IsLinkSessionAliveAsync(linkUserId!.Value, Item(LinkSessionKey), ct))
+            {
+                return Results.Redirect(PanelRedirect(link, ExternalLoginErrors.Cancelado));
+            }
+
             var result = await resolver.ResolveAsync(identity, linkUserId, ct);
             if (result.User is null)
             {
                 return Results.Redirect(PanelRedirect(link, result.Error ?? ExternalLoginErrors.SinAcceso));
             }
 
-            await sessions.StartAsync(http, result.User, ct);
+            // Al vincular no se abre sesión: el navegador conserva la que inició el vínculo.
+            if (!link)
+            {
+                await sessions.StartAsync(http, result.User, ct);
+            }
+
             return Results.Redirect(PanelRedirect(link, error: null));
         }).RequireRateLimiting(RateLimitPolicies.Auth);
 
@@ -106,7 +120,7 @@ public static class ExternalAuthEndpoints
         return error is null ? path : $"{path}?error={error}";
     }
 
-    private static IResult Challenge(string provider, string mode, Guid? linkUserId)
+    private static IResult Challenge(string provider, string mode, Guid? linkUserId, string? linkSession)
     {
         var properties = new AuthenticationProperties { RedirectUri = CompletePath };
         properties.Items[ProviderKey] = provider;
@@ -114,6 +128,11 @@ public static class ExternalAuthEndpoints
         if (linkUserId is not null)
         {
             properties.Items[LinkUserIdKey] = linkUserId.Value.ToString();
+        }
+
+        if (linkSession is not null)
+        {
+            properties.Items[LinkSessionKey] = linkSession;
         }
 
         return Results.Challenge(properties, [provider]);

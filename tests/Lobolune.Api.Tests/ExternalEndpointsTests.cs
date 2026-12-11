@@ -4,6 +4,7 @@ using System.Text.Json;
 using Lobolune.Api.Auth;
 using Lobolune.Core.Domain;
 using Lobolune.Infrastructure.Persistence;
+using Lobolune.Infrastructure.Tenancy;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -36,6 +37,33 @@ public class ExternalEndpointsTests(LoboluneFactory factory)
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         db.ExternalLogins.Add(new ExternalLogin { UserId = userId, Provider = provider, Subject = Guid.NewGuid().ToString("N"), Email = email });
         await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task LinkSession_AliveOnlyForThatUsersOpenSession()
+    {
+        var owner = await TestData.CreateUserAsync(factory.Services, TestData.NewEmail());
+        var other = await TestData.CreateUserAsync(factory.Services, TestData.NewEmail());
+        var alive = ApiKeys.Hash(ApiKeys.RandomToken(32));
+        var expired = ApiKeys.Hash(ApiKeys.RandomToken(32));
+        using (var seed = factory.Services.CreateScope())
+        {
+            var db = seed.ServiceProvider.GetRequiredService<AppDbContext>();
+            db.UserSessions.Add(new UserSession { UserId = owner.Id, TokenHash = alive, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) });
+            db.UserSessions.Add(new UserSession { UserId = owner.Id, TokenHash = expired, ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
+            await db.SaveChangesAsync();
+        }
+
+        using var scope = factory.Services.CreateScope();
+        var sessions = scope.ServiceProvider.GetRequiredService<UserSessions>();
+        Assert.True(await sessions.IsLinkSessionAliveAsync(owner.Id, alive, CancellationToken.None));
+        Assert.False(await sessions.IsLinkSessionAliveAsync(other.Id, alive, CancellationToken.None));
+        Assert.False(await sessions.IsLinkSessionAliveAsync(owner.Id, expired, CancellationToken.None));
+        Assert.False(await sessions.IsLinkSessionAliveAsync(owner.Id, null, CancellationToken.None));
+
+        // Al revocar (p. ej. restablecer la contraseña) el vínculo en curso deja de valer.
+        await sessions.RevokeAllAsync(owner.Id, null, CancellationToken.None);
+        Assert.False(await sessions.IsLinkSessionAliveAsync(owner.Id, alive, CancellationToken.None));
     }
 
     [Fact]

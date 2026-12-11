@@ -140,7 +140,7 @@ public static class AuthEndpoints
             await db.SaveChangesAsync(ct);
             await sessions.RevokeAllAsync(user.Id, UserSessions.CurrentTokenHash(http), ct);
             return Results.NoContent();
-        }).AddEndpointFilter<AdminAuthFilter>();
+        }).AddEndpointFilter<AdminAuthFilter>().RequireRateLimiting(RateLimitPolicies.Auth);
 
         auth.MapPost("/password-reset", async (
             PasswordResetRequest request,
@@ -200,6 +200,12 @@ public static class AuthEndpoints
             passwords.Set(user, request.Password);
             await db.SaveChangesAsync(ct);
             await sessions.RevokeAllAsync(user.Id, null, ct);
+
+            // Quien restablece recupera la cuenta: fuera los Google/Microsoft vinculados (pudo vincularlos
+            // alguien con una sesión robada) y los demás enlaces aún sin usar.
+            await db.ExternalLogins.Where(l => l.UserId == user.Id).ExecuteDeleteAsync(ct);
+            await db.LoginTokens.Where(t => t.UserId == user.Id && t.UsedAt == null).ExecuteDeleteAsync(ct);
+
             await sessions.StartAsync(http, user, ct);
             return Results.NoContent();
         }).RequireRateLimiting(RateLimitPolicies.Auth);

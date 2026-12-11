@@ -105,6 +105,7 @@ Si trabajas el panel con Vite (`npm run dev`, puerto 5173), la vuelta del provee
 - **Vincular desde Mi cuenta**: con la sesión abierta (por cualquier vía), la persona puede vincular su Google o Microsoft aunque tenga otro correo (por ejemplo su Gmail personal). Es la salida para cuentas de trabajo de Microsoft sin `xms_edov`. Desvincular también se hace ahí.
 - **Una cuenta de cada proveedor por persona**, y una cuenta de proveedor solo puede estar vinculada a una persona. Nunca se reemplaza un vínculo sin avisar: para cambiarlo, primero se desvincula.
 - **Quitar a alguien del equipo corta todas las vías** (contraseña, enlace, Google y Microsoft). Ojo: si alguien deja la empresa pero sigue en el equipo, puede seguir entrando con un Google o Microsoft personal creado con el correo de la empresa. Hay que quitarle la membresía.
+- **Restablecer la contraseña desvincula Google y Microsoft y cierra todas las sesiones** (también anula los demás enlaces pendientes y cualquier vínculo a medias). Si hace falta, se vuelven a vincular desde Mi cuenta.
 - **El bloqueo por intentos** (5 contraseñas malas seguidas = 15 minutos) solo afecta a la contraseña. Mientras tanto la persona puede entrar con enlace, Google o Microsoft, o restablecer la contraseña.
 - **Invitaciones**: el correo dice "Entra con este enlace y crea tu contraseña, o usa Google o Microsoft con este mismo correo" (nombra solo los proveedores configurados).
 
@@ -115,7 +116,7 @@ Cuando algo falla, el panel vuelve a la pantalla de entrar (o a Mi cuenta si est
 | Código | Qué pasó | Qué hacer |
 |---|---|---|
 | `sin-acceso` | No hay nadie en ningún equipo con ese correo, o ya no tiene acceso. | Pedir que la inviten, o entrar con el correo con el que la invitaron. |
-| `correo-no-verificado` | El proveedor no garantiza el correo (típico en cuentas de trabajo de Microsoft sin `xms_edov`). | Entrar con contraseña o enlace y vincular la cuenta desde Mi cuenta. |
+| `correo-no-verificado` | El proveedor no confirmó que el correo sea de esa persona (correo sin verificar en Google, o cuenta de trabajo de Microsoft sin `xms_edov`). | Entrar con contraseña o enlace y vincular la cuenta desde Mi cuenta. |
 | `ya-vinculada` | Esa cuenta de Google/Microsoft ya está vinculada a otra persona. | Desvincularla desde la sesión de esa otra persona. |
 | `proveedor-ya-vinculado` | La persona ya tiene otra cuenta de ese proveedor vinculada. | Desvincular la anterior en Mi cuenta y volver a vincular. |
 | `cancelado` | Canceló en Google/Microsoft, tardó demasiado o la vuelta no fue válida. | Volver a intentar. |

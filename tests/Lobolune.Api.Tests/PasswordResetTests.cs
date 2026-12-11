@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Lobolune.Core.Domain;
 using Lobolune.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,6 +71,44 @@ public class PasswordResetTests(LoboluneFactory factory)
 
         Assert.Equal(HttpStatusCode.Unauthorized, (await existing.GetAsync("/auth/me")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fresh.GetAsync("/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_Confirm_RemovesExternalLinks()
+    {
+        var (email, token) = await RequestResetAsync();
+        Guid userId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Email == email);
+            userId = user.Id;
+            db.ExternalLogins.Add(new ExternalLogin { UserId = user.Id, Provider = ExternalProviders.Google, Subject = Guid.NewGuid().ToString("N") });
+            db.ExternalLogins.Add(new ExternalLogin { UserId = user.Id, Provider = ExternalProviders.Microsoft, Subject = Guid.NewGuid().ToString("N") });
+            await db.SaveChangesAsync();
+        }
+
+        var r = await factory.CreatePanelClient().PostAsJsonAsync("/auth/password-reset/confirm", new { token, password = New });
+        Assert.Equal(HttpStatusCode.NoContent, r.StatusCode);
+
+        using var check = factory.Services.CreateScope();
+        var checkDb = check.ServiceProvider.GetRequiredService<AppDbContext>();
+        Assert.Equal(0, await checkDb.ExternalLogins.CountAsync(l => l.UserId == userId));
+    }
+
+    [Fact]
+    public async Task Reset_Confirm_InvalidatesOtherOpenTokens()
+    {
+        var (email, first) = await RequestResetAsync();
+        (await factory.CreatePanelClient().PostAsJsonAsync("/auth/password-reset", new { email })).EnsureSuccessStatusCode();
+        var second = factory.Emails.LastTokenFor(email);
+        Assert.NotEqual(first, second);
+
+        var ok = await factory.CreatePanelClient().PostAsJsonAsync("/auth/password-reset/confirm", new { token = second, password = New });
+        Assert.Equal(HttpStatusCode.NoContent, ok.StatusCode);
+
+        var stale = await factory.CreatePanelClient().PostAsJsonAsync("/auth/password-reset/confirm", new { token = first, password = "otra-contraseña-789" });
+        Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
     }
 
     [Fact]
